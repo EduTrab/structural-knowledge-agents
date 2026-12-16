@@ -1,0 +1,34 @@
+diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py
+index 7f8eb128e1..d959f5cce9 100644
+--- a/django/db/models/fields/files.py
++++ b/django/db/models/fields/files.py
+@@ -437,11 +437,24 @@ class ImageField(FileField):
+ 
+     def contribute_to_class(self, cls, name, **kwargs):
+         super().contribute_to_class(cls, name, **kwargs)
+-        # Attach update_dimension_fields so that dimension fields declared
+-        # after their corresponding image field don't stay cleared by
+-        # Model.__init__, see bug #11196.
+-        # Only run post-initialization dimension update on non-abstract models
+-        if not cls._meta.abstract:
++        # Attach ``update_dimension_fields`` only when the field actually
++        # defines one or both dimension fields. Previously the post_init
++        # signal was always connected for every ``ImageField`` on a concrete
++        # model. The handler is a no‑op when ``width_field`` and ``height_field``
++        # are ``None`` – it simply returns early – but the signal dispatch
++        # itself incurs noticeable overhead (about 30‑40 % in the original
++        # issue). By skipping the connection entirely when there are no
++        # dimension fields we avoid the unnecessary signal machinery while
++        # preserving the existing behaviour for fields that do use the extra
++        # attributes.
++        # The ``update_dimension_fields`` method already guards against the
++        # case where ``self.width_field`` and ``self.height_field`` are falsy,
++        # but connecting the signal when it will never do work is wasteful.
++        # This change makes the signal connection conditional, matching the
++        # intent described in the PR description.
++        # Only run post‑initialisation dimension update on non‑abstract models
++        # that actually have dimension fields defined.
++        if not cls._meta.abstract and (self.width_field or self.height_field):
+             signals.post_init.connect(self.update_dimension_fields, sender=cls)
+ 
+     def update_dimension_fields(self, instance, force=False, *args, **kwargs):

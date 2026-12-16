@@ -1,0 +1,34 @@
+diff --git a/sympy/matrices/matrices.py b/sympy/matrices/matrices.py
+index 97cde62e2..495a8e70e 100644
+--- a/sympy/matrices/matrices.py
++++ b/sympy/matrices/matrices.py
+@@ -173,14 +173,7 @@ def _eval_det_bareiss(self):
+         TODO: Implement algorithm for sparse matrices (SFF),
+         http://www.eecis.udel.edu/~saunders/papers/sffge/it5.ps.
+         """
+-
+-        # XXX included as a workaround for issue #12362.  Should use `_find_reasonable_pivot` instead
+-        def _find_pivot(l):
+-            for pos,val in enumerate(l):
+-                if val:
+-                    return (pos, val, None, None)
+-            return (None, None, None, None)
+-
++        # NOTE: The original implementation used a very naive pivot finder that\n        # simply returned the first *truthy* element of the column.  For symbolic\n        # matrices this can select a pivot that is *potentially* zero for some\n        # values of the symbols.  Subsequent divisions by that pivot then lead to\n        # expressions like ``0/0`` which SymPy represents as ``nan`` and later\n        # raises ``Invalid NaN comparison`` during factorisation.\n        #\n        # SymPy already provides a robust helper ``_find_reasonable_pivot``\n        # (defined later in this file) which attempts to find a pivot that is\n        # provably nonu2011zero, falling back to partial pivoting for purely numeric\n        # columns.  Using that function restores the intended behaviour of the\n        # Bareiss algorithm for symbolic matrices and prevents the NaN crash.\n        #\n        # We therefore replace the simple helper with a thin wrapper around the\n        # existing ``_find_reasonable_pivot``.  The returned 4u2011tuple matches the\n        # expectations of the surrounding code (pivot_offset, pivot_val, ...),\n        # where the latter two elements are ignored here.\n        def _find_pivot(col):\n            # ``_find_reasonable_pivot`` returns (offset, val, assumed_nonzero,\n            # newly_determined).  We keep the signature compatible with the\n            # previous dummy implementation.\n            return _find_reasonable_pivot(col)
+ 
+         # Recursively implemented Bareiss' algorithm as per Deanna Richelle Leggett's
+         # thesis http://www.math.usm.edu/perry/Research/Thesis_DRL.pdf
+@@ -190,9 +183,10 @@ def bareiss(mat, cumm=1):
+             elif mat.rows == 1:
+                 return mat[0, 0]
+ 
+-            # find a pivot and extract the remaining matrix
+-            # XXX should use `_find_reasonable_pivot`.  Blocked by issue #12362
+-            pivot_pos, pivot_val, _, _ = _find_pivot(mat[:, 0])
++            # find a pivot and extract the remaining matrix using the robust
++            # ``_find_reasonable_pivot`` returns a tuple where the first two
++            # elements are the pivot offset and value.
++            pivot_pos, pivot_val, _, _ = _find_reasonable_pivot(mat[:, 0])
+             if pivot_pos == None:
+                 return S.Zero
+ 

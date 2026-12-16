@@ -1,0 +1,72 @@
+diff --git a/django/core/serializers/base.py b/django/core/serializers/base.py
+index da85cb4b92..8b2be7f404 100644
+--- a/django/core/serializers/base.py
++++ b/django/core/serializers/base.py
+@@ -336,16 +336,55 @@ def build_instance(Model, data, db):
+         and hasattr(default_manager, "get_by_natural_key")
+         and hasattr(Model, "natural_key")
+     ):
+-        natural_key = Model(**data).natural_key()
+-        try:
+-            data[Model._meta.pk.attname] = Model._meta.pk.to_python(
+-                default_manager.db_manager(db).get_by_natural_key(*natural_key).pk
+-            )
+-        except Model.DoesNotExist:
+-            pass
++        natural_key = _get_natural_key(Model, data, db)
++        if natural_key is not None:
++            try:
++                data[Model._meta.pk.attname] = Model._meta.pk.to_python(
++                    default_manager.db_manager(db).get_by_natural_key(*natural_key).pk
++                )
++            except Model.DoesNotExist:
++                pass
+     return Model(**data)
+ 
+ 
++def _get_natural_key(Model, data, db):
++    """
++    Build a model instance from data and return its natural key, if it can be
++    computed.
++
++    The instance used to compute the natural key is set up so that accessing
++    its foreign keys looks the related objects up on the database being
++    loaded (db) rather than the default database. If the natural key still
++    cannot be computed (e.g. because a related object is not available),
++    None is returned, meaning the object will be created rather than matched
++    to an existing one.
++    """
++    instance = Model(**data)
++    # Populate the related instances cache from the target database so that
++    # natural_key() doesn't fetch related objects from the wrong database
++    # (e.g. the default database when loading into another one).
++    for field in Model._meta.get_fields():
++        if field.is_relation and field.concrete:
++            value = data.get(field.attname)
++            if value is None:
++                continue
++            try:
++                rel_obj = field.remote_field.model._base_manager.db_manager(db).get(
++                    pk=value
++                )
++            except ObjectDoesNotExist:
++                pass
++            else:
++                instance._state.fields_cache[field.get_cache_name()] = rel_obj
++    try:
++        return instance.natural_key()
++    except Exception:
++        # The natural key depends on data that isn't available (e.g. a
++        # deferred foreign key), so the object can't be matched to an
++        # existing one and will be created instead.
++        return None
++
++
+ def deserialize_m2m_values(field, field_value, using, handle_forward_references):
+     model = field.remote_field.model
+     if hasattr(model._default_manager, "get_by_natural_key"):
+@@ -406,3 +445,4 @@ def deserialize_fk_value(field, field_value, using, handle_forward_references):
+             value = value.pk
+         return value
+     return model._meta.get_field(field_name).to_python(field_value)
++).to_python(field_value)

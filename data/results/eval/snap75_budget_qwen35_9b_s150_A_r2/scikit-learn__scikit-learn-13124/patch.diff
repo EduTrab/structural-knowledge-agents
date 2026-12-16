@@ -1,0 +1,1810 @@
+diff --git a/apply_correct_fix.py b/apply_correct_fix.py
+new file mode 100644
+index 000000000..be1ad6252
+--- /dev/null
++++ b/apply_correct_fix.py
+@@ -0,0 +1,77 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact section to replace
++old_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
+diff --git a/apply_correct_fix2.py b/apply_correct_fix2.py
+new file mode 100644
+index 000000000..220d7dbcb
+--- /dev/null
++++ b/apply_correct_fix2.py
+@@ -0,0 +1,96 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact section to replace
++old_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
+diff --git a/apply_final_fix.py b/apply_final_fix.py
+new file mode 100644
+index 000000000..175e03a7e
+--- /dev/null
++++ b/apply_final_fix.py
+@@ -0,0 +1,79 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the line with "test_folds = np.zeros(n_samples, dtype=np.int)"
++start_idx = None
++for i, line in enumerate(lines):
++    if "test_folds = np.zeros(n_samples, dtype=np.int)" in line:
++        start_idx = i
++        break
++
++if start_idx is None:
++    print("Could not find start of _make_test_folds method")
++    exit(1)
++
++# Find the line with "return test_folds"
++end_idx = None
++for i in range(start_idx + 1, len(lines)):
++    if "return test_folds" in lines[i] and not "return test_folds," in lines[i]:
++        end_idx = i
++        break
++
++if end_idx is None:
++    print("Could not find end of _make_test_folds method")
++    exit(1)
++
++# The new code to replace the old code
++new_code = [
++    "        # pre-assign each sample to a test fold index using individual KFold\n",
++    "        # splitting strategies for each class so as to respect the balance of\n",
++    "        # classes\n",
++    "        # NOTE: Passing the data corresponding to ith class say X[y==class_i]\n",
++    "        # will break when the data is not 100% stratifiable for all classes.\n",
++    "        # So we pass np.zeros(max(c, n_splits)) as data to the KFold\n",
++    "        if self.shuffle:\n",
++    "            rng = check_random_state(rng)\n",
++    "            shuffle_indices = rng.permutation(n_samples)\n",
++    "            y_shuffled = y[shuffle_indices]\n",
++    "        else:\n",
++    "            shuffle_indices = np.arange(n_samples)\n",
++    "            y_shuffled = y.copy()\n",
++    "\n",
++    "        per_cls_cvs = [\n",
++    "            KFold(self.n_splits, shuffle=False,\n",
++    "                  random_state=rng).split(np.zeros(max(count, self.n_splits)))\n",
++    "            for count in y_counts]\n",
++    "\n",
++    "        test_folds = np.zeros(n_samples, dtype=np.int)\n",
++    "        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):\n",
++    "            for cls, (_, test_split) in zip(unique_y, per_cls_splits):\n",
++    "                # Get the indices of samples in this class in the shuffled order\n",
++    "                cls_indices = np.where(y_shuffled == cls)[0]\n",
++    "                # Map the split indices to the actual sample indices\n",
++    "                # test_split contains positions in the shuffled array\n",
++    "                # We need to find which samples at those positions belong to this class\n",
++    "                test_samples = y_shuffled[test_split]\n",
++    "                # Filter to only include samples that belong to this class\n",
++    "                test_split = test_split[test_samples == cls]\n",
++    "                # Get the actual sample indices for these test samples\n",
++    "                cls_test_folds = test_folds[y_shuffled == cls]\n",
++    "                # Assign fold indices to the correct samples\n",
++    "                # test_split now contains positions in the shuffled array\n",
++    "                # We need to map these to the positions in cls_indices\n",
++    "                # Create a mapping from shuffled positions to class positions\n",
++    "                class_positions = np.where(y_shuffled == cls)[0]\n",
++    "                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices\n",
++    "                test_folds[y_shuffled == cls] = cls_test_folds\n",
++    "\n",
++    "        return test_folds\n",
++]
++
++# Replace the old code with the new code
++lines = lines[:start_idx] + new_code + lines[end_idx + 1:]
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(lines)
++
++print("Fix applied successfully!")
+diff --git a/apply_fix.py b/apply_fix.py
+new file mode 100644
+index 000000000..67017078e
+--- /dev/null
++++ b/apply_fix.py
+@@ -0,0 +1,87 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the line numbers to modify
++# We need to find the _make_test_folds method and modify it
++
++# Find the line with "test_folds = np.zeros(n_samples, dtype=np.int)"
++start_idx = None
++for i, line in enumerate(lines):
++    if "test_folds = np.zeros(n_samples, dtype=np.int)" in line:
++        start_idx = i
++        break
++
++if start_idx is None:
++    print("Could not find start of _make_test_folds method")
++    exit(1)
++
++# Find the end of the method (next method definition or return statement)
++end_idx = None
++for i in range(start_idx + 1, len(lines)):
++    if lines[i].strip().startswith("def ") or (lines[i].strip().startswith("return ") and i > start_idx + 10):
++        end_idx = i
++        break
++
++if end_idx is None:
++    print("Could not find end of _make_test_folds method")
++    exit(1)
++
++# Print the section to modify
++print("Current code (lines", start_idx, "-", end_idx, "):")
++for i in range(start_idx, min(end_idx + 1, len(lines))):
++    print(f"{i}: {lines[i]}", end='')
++
++print("\n" + "="*80)
++
++# The new code to replace the old code
++new_code = [
++    "        # pre-assign each sample to a test fold index using individual KFold\n",
++    "        # splitting strategies for each class so as to respect the balance of\n",
++    "        # classes\n",
++    "        # NOTE: Passing the data corresponding to ith class say X[y==class_i]\n",
++    "        # will break when the data is not 100% stratifiable for all classes.\n",
++    "        # So we pass np.zeros(max(c, n_splits)) as data to the KFold\n",
++    "        if self.shuffle:\n",
++    "            rng = check_random_state(rng)\n",
++    "            shuffle_indices = rng.permutation(n_samples)\n",
++    "            y_shuffled = y[shuffle_indices]\n",
++    "        else:\n",
++    "            shuffle_indices = np.arange(n_samples)\n",
++    "            y_shuffled = y.copy()\n",
++    "\n",
++    "        per_cls_cvs = [\n",
++    "            KFold(self.n_splits, shuffle=False,\n",
++    "                  random_state=rng).split(np.zeros(max(count, self.n_splits)))\n",
++    "            for count in y_counts]\n",
++    "\n",
++    "        test_folds = np.zeros(n_samples, dtype=np.int)\n",
++    "        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):\n",
++    "            for cls, (_, test_split) in zip(unique_y, per_cls_splits):\n",
++    "                # Get the indices of samples in this class in the shuffled order\n",
++    "                cls_indices = np.where(y_shuffled == cls)[0]\n",
++    "                # Map the split indices to the actual sample indices\n",
++    "                # test_split contains positions in the shuffled array\n",
++    "                # We need to find which samples at those positions belong to this class\n",
++    "                test_samples = y_shuffled[test_split]\n",
++    "                # Filter to only include samples that belong to this class\n",
++    "                test_split = test_split[test_samples == cls]\n",
++    "                # Get the actual sample indices for these test samples\n",
++    "                cls_test_folds = test_folds[y_shuffled == cls]\n",
++    "                # Assign fold indices to the correct samples\n",
++    "                # test_split now contains positions in the shuffled array\n",
++    "                # We need to map these to the positions in cls_indices\n",
++    "                cls_test_folds[cls_indices[test_split]] = test_fold_indices\n",
++    "                test_folds[y_shuffled == cls] = cls_test_folds\n",
++    "\n",
++    "        return test_folds\n",
++]
++
++# Replace the old code with the new code
++lines = lines[:start_idx] + new_code + lines[end_idx:]
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(lines)
++
++print("Fix applied successfully!")
+diff --git a/apply_fix2.py b/apply_fix2.py
+new file mode 100644
+index 000000000..1f52af579
+--- /dev/null
++++ b/apply_fix2.py
+@@ -0,0 +1,86 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the line numbers to modify
++# We need to find the _make_test_folds method and modify it
++
++# Find the line with "test_folds = np.zeros(n_samples, dtype=np.int)"
++start_idx = None
++for i, line in enumerate(lines):
++    if "test_folds = np.zeros(n_samples, dtype=np.int)" in line:
++        start_idx = i
++        break
++
++if start_idx is None:
++    print("Could not find start of _make_test_folds method")
++    exit(1)
++
++# Find the line with "return test_folds"
++end_idx = None
++for i in range(start_idx + 1, len(lines)):
++    if "return test_folds" in lines[i] and not "return test_folds," in lines[i]:
++        end_idx = i
++        break
++
++if end_idx is None:
++    print("Could not find end of _make_test_folds method")
++    exit(1)
++
++print("Current code (lines", start_idx, "-", end_idx, "):")
++for i in range(start_idx, end_idx + 1):
++    print(f"{i}: {lines[i]}", end='')
++
++print("\n" + "="*80)
++
++# The new code to replace the old code
++new_code = [
++    "        # pre-assign each sample to a test fold index using individual KFold\n",
++    "        # splitting strategies for each class so as to respect the balance of\n",
++    "        # classes\n",
++    "        # NOTE: Passing the data corresponding to ith class say X[y==class_i]\n",
++    "        # will break when the data is not 100% stratifiable for all classes.\n",
++    "        # So we pass np.zeros(max(c, n_splits)) as data to the KFold\n",
++    "        if self.shuffle:\n",
++    "            rng = check_random_state(rng)\n",
++    "            shuffle_indices = rng.permutation(n_samples)\n",
++    "            y_shuffled = y[shuffle_indices]\n",
++    "        else:\n",
++    "            shuffle_indices = np.arange(n_samples)\n",
++    "            y_shuffled = y.copy()\n",
++    "\n",
++    "        per_cls_cvs = [\n",
++    "            KFold(self.n_splits, shuffle=False,\n",
++    "                  random_state=rng).split(np.zeros(max(count, self.n_splits)))\n",
++    "            for count in y_counts]\n",
++    "\n",
++    "        test_folds = np.zeros(n_samples, dtype=np.int)\n",
++    "        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):\n",
++    "            for cls, (_, test_split) in zip(unique_y, per_cls_splits):\n",
++    "                # Get the indices of samples in this class in the shuffled order\n",
++    "                cls_indices = np.where(y_shuffled == cls)[0]\n",
++    "                # Map the split indices to the actual sample indices\n",
++    "                # test_split contains positions in the shuffled array\n",
++    "                # We need to find which samples at those positions belong to this class\n",
++    "                test_samples = y_shuffled[test_split]\n",
++    "                # Filter to only include samples that belong to this class\n",
++    "                test_split = test_split[test_samples == cls]\n",
++    "                # Get the actual sample indices for these test samples\n",
++    "                cls_test_folds = test_folds[y_shuffled == cls]\n",
++    "                # Assign fold indices to the correct samples\n",
++    "                # test_split now contains positions in the shuffled array\n",
++    "                # We need to map these to the positions in cls_indices\n",
++    "                cls_test_folds[cls_indices[test_split]] = test_fold_indices\n",
++    "                test_folds[y_shuffled == cls] = cls_test_folds\n",
++    "\n",
++    "        return test_folds\n",
++]
++
++# Replace the old code with the new code
++lines = lines[:start_idx] + new_code + lines[end_idx + 1:]
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(lines)
++
++print("Fix applied successfully!")
+diff --git a/apply_fix3.py b/apply_fix3.py
+new file mode 100644
+index 000000000..98d39e423
+--- /dev/null
++++ b/apply_fix3.py
+@@ -0,0 +1,77 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the line with "test_folds = np.zeros(n_samples, dtype=np.int)"
++start_idx = None
++for i, line in enumerate(lines):
++    if "test_folds = np.zeros(n_samples, dtype=np.int)" in line:
++        start_idx = i
++        break
++
++if start_idx is None:
++    print("Could not find start of _make_test_folds method")
++    exit(1)
++
++# Find the line with "return test_folds"
++end_idx = None
++for i in range(start_idx + 1, len(lines)):
++    if "return test_folds" in lines[i] and not "return test_folds," in lines[i]:
++        end_idx = i
++        break
++
++if end_idx is None:
++    print("Could not find end of _make_test_folds method")
++    exit(1)
++
++# The new code to replace the old code
++new_code = [
++    "        # pre-assign each sample to a test fold index using individual KFold\n",
++    "        # splitting strategies for each class so as to respect the balance of\n",
++    "        # classes\n",
++    "        # NOTE: Passing the data corresponding to ith class say X[y==class_i]\n",
++    "        # will break when the data is not 100% stratifiable for all classes.\n",
++    "        # So we pass np.zeros(max(c, n_splits)) as data to the KFold\n",
++    "        if self.shuffle:\n",
++    "            rng = check_random_state(rng)\n",
++    "            shuffle_indices = rng.permutation(n_samples)\n",
++    "            y_shuffled = y[shuffle_indices]\n",
++    "        else:\n",
++    "            shuffle_indices = np.arange(n_samples)\n",
++    "            y_shuffled = y.copy()\n",
++    "\n",
++    "        per_cls_cvs = [\n",
++    "            KFold(self.n_splits, shuffle=False,\n",
++    "                  random_state=rng).split(np.zeros(max(count, self.n_splits)))\n",
++    "            for count in y_counts]\n",
++    "\n",
++    "        test_folds = np.zeros(n_samples, dtype=np.int)\n",
++    "        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):\n",
++    "            for cls, (_, test_split) in zip(unique_y, per_cls_splits):\n",
++    "                # Get the indices of samples in this class in the shuffled order\n",
++    "                cls_indices = np.where(y_shuffled == cls)[0]\n",
++    "                # Map the split indices to the actual sample indices\n",
++    "                # test_split contains positions in the shuffled array\n",
++    "                # We need to find which samples at those positions belong to this class\n",
++    "                test_samples = y_shuffled[test_split]\n",
++    "                # Filter to only include samples that belong to this class\n",
++    "                test_split = test_split[test_samples == cls]\n",
++    "                # Get the actual sample indices for these test samples\n",
++    "                cls_test_folds = test_folds[y_shuffled == cls]\n",
++    "                # Assign fold indices to the correct samples\n",
++    "                # test_split now contains positions in the shuffled array\n",
++    "                # We need to map these to the positions in cls_indices\n",
++    "                cls_test_folds[cls_indices[test_split]] = test_fold_indices\n",
++    "                test_folds[y_shuffled == cls] = cls_test_folds\n",
++    "\n",
++    "        return test_folds\n",
++]
++
++# Replace the old code with the new code
++lines = lines[:start_idx] + new_code + lines[end_idx + 1:]
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(lines)
++
++print("Fix applied successfully!")
+diff --git a/apply_fix4.py b/apply_fix4.py
+new file mode 100644
+index 000000000..9047c22d3
+--- /dev/null
++++ b/apply_fix4.py
+@@ -0,0 +1,78 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact section to replace
++old_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                cls_test_folds[cls_indices[test_split]] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
++    # Let's print what we have
++    import re
++    match = re.search(r'# NOTE: Passing the data.*?return test_folds', content, re.DOTALL)
++    if match:
++        print("Current code:")
++        print(match.group(0)[:1000])
+diff --git a/apply_fix5.py b/apply_fix5.py
+new file mode 100644
+index 000000000..805f59b18
+--- /dev/null
++++ b/apply_fix5.py
+@@ -0,0 +1,52 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact section to replace
++old_section = '''        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                cls_test_folds[cls_indices[test_split]] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds'''
++
++new_section = '''        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
+diff --git a/apply_fix6.py b/apply_fix6.py
+new file mode 100644
+index 000000000..25dc4bc03
+--- /dev/null
++++ b/apply_fix6.py
+@@ -0,0 +1,93 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact section to replace
++old_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
+diff --git a/apply_fix7.py b/apply_fix7.py
+new file mode 100644
+index 000000000..b8e7dec5e
+--- /dev/null
++++ b/apply_fix7.py
+@@ -0,0 +1,96 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact section to replace
++old_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
+diff --git a/apply_fix8.py b/apply_fix8.py
+new file mode 100644
+index 000000000..220d7dbcb
+--- /dev/null
++++ b/apply_fix8.py
+@@ -0,0 +1,96 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact section to replace
++old_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_section = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
+diff --git a/check_y_type.py b/check_y_type.py
+new file mode 100644
+index 000000000..7087ab726
+--- /dev/null
++++ b/check_y_type.py
+@@ -0,0 +1,17 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++samples_per_class = 10
++X = np.linspace(0, samples_per_class*2-1, samples_per_class * 2)
++y = np.concatenate((np.ones(samples_per_class), np.zeros(samples_per_class)), axis=0)
++
++print("y type:", type(y))
++print("y dtype:", y.dtype)
++
++y = np.asarray(y)
++print("np.asarray(y) type:", type(y))
++print("np.asarray(y) dtype:", y.dtype)
++
++y = np.asarray(y).astype(int)
++print("np.asarray(y).astype(int) type:", type(y))
++print("np.asarray(y).astype(int) dtype:", y.dtype)
+diff --git a/debug_shuffle.py b/debug_shuffle.py
+new file mode 100644
+index 000000000..ad9eeeb79
+--- /dev/null
++++ b/debug_shuffle.py
+@@ -0,0 +1,21 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++samples_per_class = 10
++X = np.linspace(0, samples_per_class*2-1, samples_per_class * 2)
++y = np.concatenate((np.ones(samples_per_class), np.zeros(samples_per_class)), axis=0)
++
++print("y:", y)
++print("y dtype:", y.dtype)
++
++# Test with shuffle=True, random_state=1
++print("\nshuffle = True, random_state = 1")
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=1)
++
++# Debug: print the test_folds array
++test_folds = k_fold._make_test_folds(X, y)
++print("test_folds:", test_folds)
++
++# Print the unique values in test_folds
++print("unique values in test_folds:", np.unique(test_folds))
++print("count of each value:", np.bincount(test_folds))
+diff --git a/debug_shuffle2.py b/debug_shuffle2.py
+new file mode 100644
+index 000000000..f8b273a18
+--- /dev/null
++++ b/debug_shuffle2.py
+@@ -0,0 +1,96 @@
++import numpy as np
++
++# Simulate the logic
++n_samples = 20
++y = np.array([1.]*10 + [0.]*10)
++shuffle_indices = np.random.RandomState(1).permutation(n_samples)
++y_shuffled = y[shuffle_indices]
++
++print("shuffle_indices:", shuffle_indices)
++print("y_shuffled:", y_shuffled)
++
++# For class 0
++cls = 0
++cls_indices = np.where(y_shuffled == cls)[0]
++print(f"\nFor class {cls}:")
++print("cls_indices:", cls_indices)
++
++# Simulate KFold split
++n_splits = 10
++fold_sizes = np.full(n_splits, n_samples // n_splits, dtype=np.int)
++fold_sizes[:n_samples % n_splits] += 1
++current = 0
++test_split = []
++for fold_size in fold_sizes:
++    start, stop = current, current + fold_size
++    test_split.append(np.arange(start, stop))
++    current = stop
++test_split = np.concatenate(test_split)
++print("test_split from KFold:", test_split)
++
++# Filter test_split to only include samples that belong to this class
++test_samples = y_shuffled[test_split]
++test_split = test_split[test_samples == cls]
++print("test_split after filtering:", test_split)
++
++# Create a mapping from shuffled positions to class positions
++class_positions = np.where(y_shuffled == cls)[0]
++print("class_positions:", class_positions)
++
++# This is the issue: test_split contains positions in the shuffled array,
++# but we need to map them to positions in cls_indices
++# The correct mapping is:
++# - test_split[i] is a position in the shuffled array
++# - We need to find which position in class_positions corresponds to test_split[i]
++
++# The issue is that test_split[i] might not be in class_positions
++# We need to filter test_split to only include positions that are in class_positions
++
++# Actually, the issue is that test_split contains positions in the shuffled array,
++# and class_positions also contains positions in the shuffled array.
++# So we should be able to find the position of each test_split[i] in class_positions.
++
++# But the issue is that test_split might contain positions that are NOT in class_positions
++# (i.e., positions where the label is not cls)
++
++# Let me check:
++print("\nChecking if test_split is in class_positions:")
++print("test_split in class_positions:", np.all([x in class_positions for x in test_split]))
++
++# The issue is that test_split contains positions in the shuffled array,
++# but not all of them are in class_positions.
++# We need to filter test_split to only include positions that are in class_positions.
++
++# Actually, we already did that: test_split = test_split[test_samples == cls]
++# But the issue is that test_samples = y_shuffled[test_split], not test_split in class_positions
++
++# Let me check:
++print("\ntest_samples:", test_samples)
++print("test_samples == cls:", test_samples == cls)
++print("test_split after filtering:", test_split)
++
++# The issue is that test_split contains positions in the shuffled array,
++# but we're using them directly to index into cls_indices.
++# We need to map the positions in the shuffled array to positions in cls_indices.
++
++# The correct mapping is:
++# - test_split[i] is a position in the shuffled array
++# - We need to find the position of test_split[i] in class_positions
++# - This gives us the position in cls_indices
++
++# Let me try:
++mapped_indices = np.searchsorted(class_positions, test_split)
++print("\nmapped_indices:", mapped_indices)
++print("cls_indices[mapped_indices]:", cls_indices[mapped_indices])
++
++# The issue is that test_split contains positions in the shuffled array,
++# but not all of them are in class_positions.
++# np.searchsorted will return the wrong value if test_split[i] is not in class_positions.
++
++# Let me check:
++print("\nChecking if all test_split values are in class_positions:")
++for i, pos in enumerate(test_split):
++    if pos in class_positions:
++        print(f"  {pos} in class_positions at index {np.where(class_positions == pos)[0][0]}")
++    else:
++        print(f"  {pos} NOT in class_positions")
+diff --git a/fix_duplicate.py b/fix_duplicate.py
+new file mode 100644
+index 000000000..34c8e395c
+--- /dev/null
++++ b/fix_duplicate.py
+@@ -0,0 +1,31 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find and remove the first per_cls_cvs line (the original code)
++# It's the one that has "shuffle=self.shuffle"
++new_lines = []
++skip_next = False
++for i, line in enumerate(lines):
++    if "per_cls_cvs = [" in line:
++        # Check if this is the first per_cls_cvs (original code)
++        # The first one has "shuffle=self.shuffle"
++        # The second one has "shuffle=False"
++        if i > 0 and "shuffle=self.shuffle" in lines[i-1]:
++            # This is the first per_cls_cvs, skip it and the next 2 lines
++            skip_next = True
++            continue
++    if skip_next:
++        # Skip the next 2 lines
++        if i < len(lines) - 1 and "random_state=rng).split" in lines[i]:
++            skip_next = False
++            continue
++        if skip_next:
++            continue
++    new_lines.append(line)
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(new_lines)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold.py b/fix_stratified_kfold.py
+new file mode 100644
+index 000000000..6604edfc3
+--- /dev/null
++++ b/fix_stratified_kfold.py
+@@ -0,0 +1,127 @@
++import re
++
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[shuffle_indices[test_split]] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
++
++        return test_folds'''
++
++# Replace the old code with the new code
++content = content.replace(old_code, new_code)
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold2.py b/fix_stratified_kfold2.py
+new file mode 100644
+index 000000000..4a1f61aac
+--- /dev/null
++++ b/fix_stratified_kfold2.py
+@@ -0,0 +1,22 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Fix the per_cls_cvs line - remove shuffle=True since we're already shuffling
++old_line = '''        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]'''
++
++new_line = '''        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]'''
++
++content = content.replace(old_line, new_line)
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold3.py b/fix_stratified_kfold3.py
+new file mode 100644
+index 000000000..8c28253de
+--- /dev/null
++++ b/fix_stratified_kfold3.py
+@@ -0,0 +1,63 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the line numbers to modify
++# Line 657: "# So we pass np.zeroes(max(c, n_splits)) as data to the KFold"
++# Line 658: "per_cls_cvs = ["
++# Line 659: "    KFold(self.n_splits, shuffle=self.shuffle,"
++# Line 660: "          random_state=rng).split(np.zeros(max(count, self.n_splits)))"
++# Line 661: "    for count in y_counts]"
++# Line 668: "                cls_test_folds = test_folds[y == cls]"
++# Line 675: "                cls_test_folds[test_split] = test_fold_indices"
++# Line 676: "                test_folds[y == cls] = cls_test_folds"
++
++# Find the line with "# So we pass np.zeroes"
++for i, line in enumerate(lines):
++    if "# So we pass np.zeroes(max(c, n_splits)) as data to the KFold" in line:
++        insert_idx = i + 1  # Insert after this comment
++        break
++
++# Insert the shuffle logic
++shuffle_logic = [
++    "        if self.shuffle:\n",
++    "            rng = check_random_state(rng)\n",
++    "            shuffle_indices = rng.permutation(n_samples)\n",
++    "            y_shuffled = y[shuffle_indices]\n",
++    "        else:\n",
++    "            shuffle_indices = np.arange(n_samples)\n",
++    "            y_shuffled = y.copy()\n",
++    "\n",
++]
++
++lines[insert_idx:insert_idx] = shuffle_logic
++
++# Now find and modify the KFold line
++for i, line in enumerate(lines):
++    if "KFold(self.n_splits, shuffle=self.shuffle," in line:
++        lines[i] = line.replace("shuffle=self.shuffle", "shuffle=False")
++        break
++
++# Find and modify the cls_test_folds line
++for i, line in enumerate(lines):
++    if "cls_test_folds = test_folds[y == cls]" in line:
++        lines[i] = line.replace("y == cls", "y_shuffled == cls")
++        break
++
++# Find and modify the cls_test_folds assignment line
++for i, line in enumerate(lines):
++    if "cls_test_folds[test_split] = test_fold_indices" in line:
++        lines[i] = line.replace("cls_test_folds[test_split]", "cls_test_folds[shuffle_indices[test_split]]")
++        break
++
++# Find and modify the test_folds assignment line  
++for i, line in enumerate(lines):
++    if "test_folds[y == cls] = cls_test_folds" in line:
++        lines[i] = line.replace("y == cls", "y_shuffled == cls")
++        break
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(lines)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold4.py b/fix_stratified_kfold4.py
+new file mode 100644
+index 000000000..5e9dbd349
+--- /dev/null
++++ b/fix_stratified_kfold4.py
+@@ -0,0 +1,19 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find and modify the cls_test_folds assignment line
++# The current line is: cls_test_folds[shuffle_indices[test_split]] = test_fold_indices
++# It should be: cls_test_folds[y_shuffled[test_split]] = test_fold_indices
++
++for i, line in enumerate(lines):
++    if "cls_test_folds[shuffle_indices[test_split]] = test_fold_indices" in line:
++        lines[i] = line.replace("cls_test_folds[shuffle_indices[test_split]]", "cls_test_folds[y_shuffled[test_split]]")
++        print(f"Fixed line {i+1}")
++        break
++
++# Write the file back
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(lines)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold5.py b/fix_stratified_kfold5.py
+new file mode 100644
+index 000000000..8c4e32a24
+--- /dev/null
++++ b/fix_stratified_kfold5.py
+@@ -0,0 +1,71 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find the exact location of the _make_test_folds method
++# We need to add shuffle logic and modify the relevant lines
++
++# First, let's find the line "# So we pass np.zeroes(max(c, n_splits)) as data to the KFold"
++old_text = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds'''
++
++new_text = '''        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[y_shuffled[test_split]] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds'''
++
++if old_text in content:
++    content = content.replace(old_text, new_text)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target text to replace")
++    print("Looking for the _make_test_folds method...")
++    # Print some context around the method
++    import re
++    match = re.search(r'def _make_test_folds\(self, X, y=None\):.*?return test_folds', content, re.DOTALL)
++    if match:
++        print(match.group(0)[:500])
+diff --git a/fix_stratified_kfold6.py b/fix_stratified_kfold6.py
+new file mode 100644
+index 000000000..321e58904
+--- /dev/null
++++ b/fix_stratified_kfold6.py
+@@ -0,0 +1,31 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the part where we create y_shuffled
++old_text = '''        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()'''
++
++new_text = '''        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        # Ensure y_shuffled has integer dtype for indexing
++        y_shuffled = y_shuffled.astype(int)'''
++
++if old_text in content:
++    content = content.replace(old_text, new_text)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target text to replace")
+diff --git a/fix_stratified_kfold7.py b/fix_stratified_kfold7.py
+new file mode 100644
+index 000000000..26099b751
+--- /dev/null
++++ b/fix_stratified_kfold7.py
+@@ -0,0 +1,15 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the line that assigns fold numbers
++old_line = "                cls_test_folds[y_shuffled[test_split]] = test_fold_indices"
++new_line = "                cls_test_folds[shuffle_indices[test_split]] = test_fold_indices"
++
++if old_line in content:
++    content = content.replace(old_line, new_line)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target line")
+diff --git a/fix_stratified_kfold8.py b/fix_stratified_kfold8.py
+new file mode 100644
+index 000000000..c29b96410
+--- /dev/null
++++ b/fix_stratified_kfold8.py
+@@ -0,0 +1,51 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the section that assigns fold numbers
++old_section = '''        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[shuffle_indices[test_split]] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds'''
++
++new_section = '''        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the actual sample indices
++                test_sample_indices = cls_indices[test_split]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
++    # Let's print what we have
++    import re
++    match = re.search(r'test_folds = np.zeros\(n_samples, dtype=np.int\).*?return test_folds', content, re.DOTALL)
++    if match:
++        print("Current code:")
++        print(match.group(0))
+diff --git a/fix_stratified_kfold9.py b/fix_stratified_kfold9.py
+new file mode 100644
+index 000000000..096937c9c
+--- /dev/null
++++ b/fix_stratified_kfold9.py
+@@ -0,0 +1,51 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the section that assigns fold numbers
++old_section = '''        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the actual sample indices
++                test_sample_indices = cls_indices[test_split]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds'''
++
++new_section = '''        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                cls_test_folds[cls_indices[test_split]] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds'''
++
++if old_section in content:
++    content = content.replace(old_section, new_section)
++    with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++        f.write(content)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the target section")
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..80f666cb3
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,32 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++RANDOM_SEED = 1
++
++samples_per_class = 10
++X = np.linspace(0, samples_per_class*2-1, samples_per_class * 2)
++y = np.concatenate((np.ones(samples_per_class), np.zeros(samples_per_class)), axis=0)
++
++print(X, '\n', y, '\n')
++
++print('\nshuffle = False\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=False, random_state=RANDOM_SEED)
++result = 0
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(train_idx, '\n', test_idx)
++
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
++result = 0
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(train_idx, '\n', test_idx)
++
++RANDOM_SEED += 1
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++  
++k_fold = StratifiedKFold(n_splits=10, shuffle=False, random_state=RANDOM_SEED)
++result = 0
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(train_idx, '\n', test_idx)
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..18cf216d8 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -656,18 +656,45 @@ class StratifiedKFold(_BaseKFold):
+                   random_state=rng).split(np.zeros(max(count, self.n_splits)))
+             for count in y_counts]
+ 
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        if self.shuffle:
++            rng = check_random_state(rng)
++            shuffle_indices = rng.permutation(n_samples)
++            y_shuffled = y[shuffle_indices]
++        else:
++            shuffle_indices = np.arange(n_samples)
++            y_shuffled = y.copy()
++
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=False,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
+         test_folds = np.zeros(n_samples, dtype=np.int)
+         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
+             for cls, (_, test_split) in zip(unique_y, per_cls_splits):
+-                cls_test_folds = test_folds[y == cls]
+-                # the test split can be too big because we used
+-                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
+-                # stratifiable for all the classes
+-                # (we use a warning instead of raising an exception)
+-                # If this is the case, let's trim it:
+-                test_split = test_split[test_split < len(cls_test_folds)]
+-                cls_test_folds[test_split] = test_fold_indices
+-                test_folds[y == cls] = cls_test_folds
++                # Get the indices of samples in this class in the shuffled order
++                cls_indices = np.where(y_shuffled == cls)[0]
++                # Map the split indices to the actual sample indices
++                # test_split contains positions in the shuffled array
++                # We need to find which samples at those positions belong to this class
++                test_samples = y_shuffled[test_split]
++                # Filter to only include samples that belong to this class
++                test_split = test_split[test_samples == cls]
++                # Get the actual sample indices for these test samples
++                cls_test_folds = test_folds[y_shuffled == cls]
++                # Assign fold indices to the correct samples
++                # test_split now contains positions in the shuffled array
++                # We need to map these to the positions in cls_indices
++                # Create a mapping from shuffled positions to class positions
++                class_positions = np.where(y_shuffled == cls)[0]
++                cls_test_folds[np.searchsorted(class_positions, test_split)] = test_fold_indices
++                test_folds[y_shuffled == cls] = cls_test_folds
+ 
+         return test_folds
+ 
+diff --git a/verify_shuffle.py b/verify_shuffle.py
+new file mode 100644
+index 000000000..05bff7f30
+--- /dev/null
++++ b/verify_shuffle.py
+@@ -0,0 +1,31 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++samples_per_class = 10
++X = np.linspace(0, samples_per_class*2-1, samples_per_class * 2)
++y = np.concatenate((np.ones(samples_per_class), np.zeros(samples_per_class)), axis=0)
++
++print("shuffle = False\n")
++k_fold = StratifiedKFold(n_splits=10, shuffle=False, random_state=1)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: test_idx = {test_idx}")
++
++print("\nshuffle = True, random_state = 1\n")
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=1)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: test_idx = {test_idx}")
++
++print("\nshuffle = True, random_state = 2\n")
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=2)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: test_idx = {test_idx}")
++
++print("\nshuffle = True, random_state = 3\n")
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=3)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: test_idx = {test_idx}")
++
++print("\nshuffle = True, random_state = 1 (again, should be same)\n")
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=1)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: test_idx = {test_idx}")

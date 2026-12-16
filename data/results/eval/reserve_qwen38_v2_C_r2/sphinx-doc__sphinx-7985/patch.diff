@@ -1,0 +1,69 @@
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..e10ed4df6 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -213,7 +213,10 @@ class CheckExternalLinksBuilder(Builder):
+             if len(uri) == 0 or uri.startswith(('#', 'mailto:', 'ftp:')):
+                 return 'unchecked', '', 0
+             elif not uri.startswith(('http:', 'https:')):
+-                return 'local', '', 0
++                status, info, code = self.check_local(docname, uri)
++                if status == 'missing':
++                    self.broken[uri] = info
++                return status, info, code
+             elif uri in self.good:
+                 return 'working', 'old', 0
+             elif uri in self.broken:
+@@ -246,6 +249,37 @@ class CheckExternalLinksBuilder(Builder):
+             status, info, code = check()
+             self.rqueue.put((uri, docname, lineno, status, info, code))
+ 
++    def check_local(self, docname: str, uri: str) -> Tuple[str, str, int]:
++        # check whether a local (i.e. non-URI) link points to an existing
++        # file or document
++        if '#' in uri:
++            url = uri.split('#', 1)[0]
++        else:
++            url = uri
++
++        base_dir = path.dirname(self.env.doc2path(docname, True))
++        target = path.normpath(path.join(base_dir, unquote(url)))
++
++        # a link to an existing file (with or without a source suffix) is fine
++        source_suffix = self.config.source_suffix
++        if isinstance(source_suffix, dict):
++            suffixes = list(source_suffix.keys())
++        elif isinstance(source_suffix, str):
++            suffixes = [source_suffix]
++        else:
++            suffixes = list(source_suffix)
++
++        if path.isfile(target) or any(path.isfile(target + suffix)
++                                      for suffix in suffixes):
++            return 'local', '', 0
++
++        # a directory is fine if it contains an index document
++        if path.isdir(target) and any(path.isfile(path.join(target, 'index' + suffix))
++                                      for suffix in suffixes):
++            return 'local', '', 0
++
++        return 'missing', 'not found', 0
++
+     def process_result(self, result: Tuple[str, str, int, str, str, int]) -> None:
+         uri, docname, lineno, status, info, code = result
+ 
+@@ -271,6 +305,14 @@ class CheckExternalLinksBuilder(Builder):
+             logger.info(darkgray('-local-   ') + uri)
+             self.write_entry('local', docname, filename, lineno, uri)
+             self.write_linkstat(linkstat)
++        elif status == 'missing':
++            if self.app.quiet or self.app.warningiserror:
++                logger.warning(__('broken local link: %s (%s)'), uri, info,
++                               location=(filename, lineno))
++            else:
++                logger.info(red('missing   ') + uri + red(' - ' + info))
++            self.write_entry('broken', docname, filename, lineno, uri + ': ' + info)
++            self.write_linkstat(linkstat)
+         elif status == 'working':
+             logger.info(darkgreen('ok        ') + uri + info)
+             self.write_linkstat(linkstat)

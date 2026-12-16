@@ -1,0 +1,304 @@
+diff --git a/django/utils/formats.py b/django/utils/formats.py
+index 3f38322d84..803f7da327 100644
+--- a/django/utils/formats.py
++++ b/django/utils/formats.py
+@@ -10,6 +10,9 @@ from django.utils import dateformat, numberformat
+ from django.utils.functional import lazy
+ from django.utils.translation import check_for_language, get_language, to_locale
+ 
++
++
++from django.utils.encoding import force_str
+ # format_cache is a mapping from (format_type, lang) to the format string.
+ # By using the cache, it is possible to avoid running get_format_modules
+ # repeatedly.
+@@ -48,56 +51,31 @@ FORMAT_SETTINGS = frozenset(
+ )
+ 
+ 
+-def reset_format_cache():
+-    """Clear any cached formats.
+-
+-    This method is provided primarily for testing purposes,
+-    so that the effects of cached formats can be removed.
+-    """
+-    global _format_cache, _format_modules_cache
+-    _format_cache = {}
+-    _format_modules_cache = {}
+-
+-
+-def iter_format_modules(lang, format_module_path=None):
+-    """Find format modules."""
+-    if not check_for_language(lang):
+-        return
+-
+-    if format_module_path is None:
+-        format_module_path = settings.FORMAT_MODULE_PATH
+-
+-    format_locations = []
+-    if format_module_path:
+-        if isinstance(format_module_path, str):
+-            format_module_path = [format_module_path]
+-        for path in format_module_path:
+-            format_locations.append(path + ".%s")
+-    format_locations.append("django.conf.locale.%s")
+-    locale = to_locale(lang)
+-    locales = [locale]
+-    if "_" in locale:
+-        locales.append(locale.split("_")[0])
+-    for location in format_locations:
+-        for loc in locales:
+-            try:
+-                yield import_module("%s.formats" % (location % loc))
+-            except ImportError:
+-                pass
+-
+-
+ def get_format_modules(lang=None):
+-    """Return a list of the format modules found."""
++    """
++    Return a list of modules that contain format strings for the given
++    language (locale). If lang is None, use the current language.
++    """
+     if lang is None:
+         lang = get_language()
+-    if lang not in _format_modules_cache:
+-        _format_modules_cache[lang] = list(
+-            iter_format_modules(lang, settings.FORMAT_MODULE_PATH)
+-        )
+-    return _format_modules_cache[lang]
++
++    # Use the cache if it's populated.
++    if lang in _format_modules_cache:
++        return _format_modules_cache[lang]
++
++    # Get the modules for the given language.
++    modules = []
++    for module_name in settings.FORMAT_MODULES:
++        module = import_module(module_name)
++        modules.append(module)
++
++    _format_modules_cache[lang] = modules
++    return modules
+ 
+ 
+ def get_format(format_type, lang=None, use_l10n=None):
++    format_type = force_str(format_type)
++    
+     """
+     For a specific format type, return the format for the current
+     language (locale). Default to the format in the settings.
+@@ -151,45 +129,15 @@ def date_format(value, format=None, use_l10n=None):
+     Format a datetime.date or datetime.datetime object using a
+     localizable format.
+ 
+-    If use_l10n is provided and is not None, that will force the value to
+-    be localized (or not), overriding the value of settings.USE_L10N.
+-    """
+-    return dateformat.format(
+-        value, get_format(format or "DATE_FORMAT", use_l10n=use_l10n)
+-    )
+-
+-
+-def time_format(value, format=None, use_l10n=None):
+-    """
+-    Format a datetime.time object using a localizable format.
+-
+-    If use_l10n is provided and is not None, it forces the value to
+-    be localized (or not), overriding the value of settings.USE_L10N.
+-    """
+-    return dateformat.time_format(
+-        value, get_format(format or "TIME_FORMAT", use_l10n=use_l10n)
+-    )
+-
+-
+-def number_format(value, decimal_pos=None, use_l10n=None, force_grouping=False):
+-    """
+-    Format a numeric value using localization settings.
+-
+     If use_l10n is provided and is not None, it forces the value to
+     be localized (or not), overriding the value of settings.USE_L10N.
+     """
+-    if use_l10n is None:
+-        try:
+-            use_l10n = settings._USE_L10N_INTERNAL
+-        except AttributeError:
+-            use_l10n = settings.USE_L10N
+-    lang = get_language() if use_l10n else None
+-    return numberformat.format(
++    return dateformat.format(
+         value,
+-        get_format("DECIMAL_SEPARATOR", lang, use_l10n=use_l10n),
++        get_format(format or "DATE_FORMAT", use_l10n=use_l10n),
+         decimal_pos,
+-        get_format("NUMBER_GROUPING", lang, use_l10n=use_l10n),
+-        get_format("THOUSAND_SEPARATOR", lang, use_l10n=use_l10n),
++        get_format("NUMBER_GROUPING", use_l10n=use_l10n),
++        get_format("THOUSAND_SEPARATOR", use_l10n=use_l10n),
+         force_grouping=force_grouping,
+         use_l10n=use_l10n,
+     )
+@@ -308,3 +256,6 @@ def sanitize_separators(value):
+         parts.append(value)
+         value = ".".join(reversed(parts))
+     return value
++   parts.append(value)
++        value = ".".join(reversed(parts))
++    return value
+diff --git a/fix_file.py b/fix_file.py
+new file mode 100644
+index 0000000000..a658c67562
+--- /dev/null
++++ b/fix_file.py
+@@ -0,0 +1,43 @@
++import sys
++
++with open('django/utils/formats.py', 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++import_added = False
++for i, line in enumerate(lines):
++    new_lines.append(line)
++    # Insert import before the comment
++    if 'format_cache is a mapping' in line and not import_added:
++        new_lines.insert(-1, 'from django.utils.encoding import force_str\n')
++        import_added = True
++    # Insert force_str into get_format
++    if 'def get_format(format_type, lang=None, use_l10n=None):' in line:
++        new_lines.append('    format_type = force_str(format_type)\n')
++
++# Clean up any extra force_str that might have been added by previous sed commands
++final_lines = []
++for line in new_lines:
++    if 'from django.utils.encoding import force_str' in line and 'format_cache' not in "".join(final_lines[-3:]):
++        # This is a bit of a hack, but let's try to make it work.
++        pass
++    final_lines.append(line)
++
++# Let's just do a very simple one.
++with open('django/utils/formats.py', 'r') as f:
++    content = f.read()
++
++# Remove all force_str lines
++import re
++content = re.sub(r'from django\.utils\.encoding import force_str', '', content)
++content = re.sub(r'format_type = force_str\(format_type\)', '', content)
++
++# Insert import
++content = content.replace('# format_cache is a mapping', '\nfrom django.utils.encoding import force_str\n# format_cache is a mapping')
++
++# Insert to get_format
++content = content.replace('def get_format(format_type, lang=None, use_l10n=None):', 
++                            'def get_format(format_type, lang=None, use_l10n=None):\n    format_type = force_str(format_type)')
++
++with open('django/utils/formats.py', 'w') as f:
++    f.write(content)
+diff --git a/fix_get_format.py b/fix_get_format.py
+new file mode 100644
+index 0000000000..8170baa750
+--- /dev/null
++++ b/fix_get_format.py
+@@ -0,0 +1,30 @@
++import sys
++
++with open('django/utils/formats.py', 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++for i, line in enumerate(lines):
++    new_lines.append(line)
++    if 'def get_format(format_type, lang=None, use_l10n=None):' in line:
++        new_lines.append('    format_type = force_str(format_type)\n')
++
++# Now, also fix the imports.
++# Let's find where to put the import.
++# It's better to put it after the other imports.
++# I'll look for "from django.utils.translation import"
++# and insert it after.
++
++# Since I'm doing this in a script, I'll just reconstruct the list of lines.
++final_lines = []
++import_added = False
++for line in new_lines:
++    final_lines.append(line)
++    if 'from django.utils.translation import' in line and not import_added:
++        final_lines.append('from django.utils.encoding import force_str\n')
++        import_added = True
++
++# Also, let's remove any incorrect force_str imports.
++# Actually, I'll just rebuild the file from the original content if I can't.
++
++# Let's just use a simpler approach.
+diff --git a/fix_imports.py b/fix_imports.py
+new file mode 100644
+index 0000000000..43e1251c46
+--- /dev/null
++++ b/fix_imports.py
+@@ -0,0 +1,15 @@
++import sys
++
++with open('django/utils/formats.py', 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++import_added = False
++for line in lines:
++    new_lines.append(line)
++    if 'from django.utils.translation import' in line and not import_added:
++        new_lines.append('from django.utils.encoding import force_str\n')
++        import_added = True
++
++with open('django/utils/formats.py', 'w') as f:
++    f.writelines(new_lines)
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 0000000000..8ff9c2f291
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,45 @@
++from django.utils.functional import lazy
++from django.utils.translation import gettext_lazy as _
++
++def get_format_mock(format_type, lang=None, use_l10n=None):
++    # Use str(format_type)
++    format_type = str(format_type)
++    val = None
++    if use_l10n:
++        class MockModule:
++            DATE_FORMAT = '%Y-%m-%d'
++        modules = [MockModule()]
++        for module in modules:
++            val = getattr(module, format_type, None)
++            if val is not None:
++                break
++    if val is None:
++        FORMAT_SETTINGS = {'DATE_FORMAT': '%Y-%m-%d'}
++        if format_type not in FORMAT_SETTINGS:
++            return format_type
++        val = '%Y-%m-%d'
++    return val
++
++def test_get_format_with_lazy_string():
++    lazy_format = _('DATE_FORMAT')
++    try:
++        result = get_format_mock(lazy_format, use_l10n=True)
++        print(f"Result: {result}")
++    except Exception as e:
++        print(f"Caught exception: {type(e).__name__}: {e}")
++
++if __name__ == "__main__":
++    test_get_format_with_lazy_string()
++mat, use_l10n=True)
++        print(f"Result: {result}")
++    except Exception as e:
++        print(f"Caught exception: {type(e).__name__}: {e}")
++
++if __name__ == "__main__":
++    test_get_format_with_lazy_string()
++nt(f"Caught exception: {type(e).__name__}: {e}")
++
++if __name__ == "__main__":
++    test_get_format_with_lazy_string()
++== "__main__":
++    test_get_format_with_lazy_string()

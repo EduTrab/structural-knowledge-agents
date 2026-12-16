@@ -1,0 +1,111 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..69ec2d562 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -109,13 +109,23 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
+-    def unparse(node: ast.AST) -> List[Node]:
++    def is_literal(node: ast.AST) -> bool:
++        if isinstance(node, ast.Name):
++            return node.id == 'Literal'
++        elif isinstance(node, ast.Attribute):
++            return node.attr == 'Literal'
++        return False
++
++    def unparse(node: ast.AST, *, raw: bool = False) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+-            return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
++            text = nodes.Text("%s.%s" % (unparse(node.value, raw=raw)[0], node.attr))
++            if raw:
++                text.is_literal = True
++            return [text]
+         elif isinstance(node, ast.BinOp):
+-            result: List[Node] = unparse(node.left)
+-            result.extend(unparse(node.op))
+-            result.extend(unparse(node.right))
++            result: List[Node] = unparse(node.left, raw=raw)
++            result.extend(unparse(node.op, raw=raw))
++            result.extend(unparse(node.right, raw=raw))
+             return result
+         elif isinstance(node, ast.BitOr):
+             return [nodes.Text(' '), addnodes.desc_sig_punctuation('', '|'), nodes.Text(' ')]
+@@ -123,11 +133,14 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
+             else:
+-                return [nodes.Text(node.value)]
++                text = nodes.Text(node.value)
++                if raw:
++                    text.is_literal = True
++                return [text]
+         elif isinstance(node, ast.Expr):
+             return unparse(node.value)
+         elif isinstance(node, ast.Index):
+-            return unparse(node.value)
++            return unparse(node.value, raw=raw)
+         elif isinstance(node, ast.List):
+             result = [addnodes.desc_sig_punctuation('', '[')]
+             if node.elts:
+@@ -135,7 +148,7 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 # last element of result if the for-loop was run at least
+                 # once
+                 for elem in node.elts:
+-                    result.extend(unparse(elem))
++                    result.extend(unparse(elem, raw=raw))
+                     result.append(addnodes.desc_sig_punctuation('', ', '))
+                 result.pop()
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+@@ -143,8 +156,19 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Module):
+             return sum((unparse(e) for e in node.body), [])
+         elif isinstance(node, ast.Name):
+-            return [nodes.Text(node.id)]
++            text = nodes.Text(node.id)
++            if raw:
++                text.is_literal = True
++            return [text]
+         elif isinstance(node, ast.Subscript):
++            if is_literal(node.value):
++                # The values of a ``Literal`` type are literals, not
++                # references, so they must not be turned into cross
++                # references (issue #9512).
++                return (unparse(node.value)
++                        + [addnodes.desc_sig_punctuation('', '[')]
++                        + unparse(node.slice, raw=True)
++                        + [addnodes.desc_sig_punctuation('', ']')])
+             result = unparse(node.value)
+             result.append(addnodes.desc_sig_punctuation('', '['))
+             result.extend(unparse(node.slice))
+@@ -154,7 +178,7 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+             if node.elts:
+                 result = []
+                 for elem in node.elts:
+-                    result.extend(unparse(elem))
++                    result.extend(unparse(elem, raw=raw))
+                     result.append(addnodes.desc_sig_punctuation('', ', '))
+                 result.pop()
+             else:
+@@ -167,7 +191,10 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 if isinstance(node, ast.Ellipsis):
+                     return [addnodes.desc_sig_punctuation('', "...")]
+                 elif isinstance(node, ast.NameConstant):
+-                    return [nodes.Text(node.value)]
++                    text = nodes.Text(node.value)
++                    if raw:
++                        text.is_literal = True
++                    return [text]
+ 
+             raise SyntaxError  # unsupported syntax
+ 
+@@ -179,7 +206,8 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         tree = ast_parse(annotation)
+         result = unparse(tree)
+         for i, node in enumerate(result):
+-            if isinstance(node, nodes.Text) and node.strip():
++            if (isinstance(node, nodes.Text) and node.strip()
++                    and not getattr(node, 'is_literal', False)):
+                 result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:

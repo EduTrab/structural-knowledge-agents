@@ -1,0 +1,75 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..617499b5e 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -584,6 +584,42 @@ class Documenter:
+         else:
+             return 'docstring of %s' % fullname
+ 
++    def find_attr_doc(self, namespace: str, name: str, classobj: Any = None
++                      ) -> Optional[List[str]]:
++        """Find the docstring of the attribute named *name* from the source code.
++
++        The docstring of an attribute is stored under the namespace of the class
++        (or module) in which it is defined.  As the attribute may be inherited
++        from a base class, this method also searches the namespaces of the base
++        classes of *classobj* (which defaults to *self.parent*) if it is a class.
++        """
++        if not self.analyzer:
++            return None
++
++        attr_docs = self.analyzer.find_attr_docs()
++        key = (namespace, name)
++        if key in attr_docs:
++            return list(attr_docs[key])
++
++        # search in the base classes (for inherited class attributes)
++        if classobj is None:
++            classobj = self.parent
++        if inspect.isclass(classobj):
++            for cls in inspect.getmro(classobj):
++                qualname = safe_getattr(cls, '__qualname__', None)
++                module = safe_getattr(cls, '__module__', None)
++                if not qualname or not module:
++                    continue
++                try:
++                    analyzer = ModuleAnalyzer.for_module(module)
++                    docs = analyzer.find_attr_docs()
++                    if (qualname, name) in docs:
++                        return list(docs[(qualname, name)])
++                except (AttributeError, PycodeError):
++                    continue
++
++        return None
++
+     def add_content(self, more_content: Optional[StringList], no_docstring: bool = False
+                     ) -> None:
+         """Add content from docstrings, attribute documentation and user."""
+@@ -595,14 +631,14 @@ class Documenter:
+         # set sourcename and add content from attribute documentation
+         sourcename = self.get_sourcename()
+         if self.analyzer:
+-            attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
+-                key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
+-                if key in attr_docs:
++                namespace = '.'.join(self.objpath[:-1])
++                docstring = self.find_attr_doc(namespace, self.objpath[-1])
++                if docstring is not None:
+                     no_docstring = True
+                     # make a copy of docstring for attributes to avoid cache
+                     # the change of autodoc-process-docstring event.
+-                    docstrings = [list(attr_docs[key])]
++                    docstrings = [docstring]
+ 
+                     for i, line in enumerate(self.process_doc(docstrings)):
+                         self.add_line(line, sourcename, i)
+@@ -746,7 +782,7 @@ class Documenter:
+                         keep = has_doc or self.options.undoc_members
+                 else:
+                     keep = False
+-            elif (namespace, membername) in attr_docs:
++            elif self.find_attr_doc(namespace, membername, self.object) is not None:
+                 if want_all and isprivate:
+                     if self.options.private_members is None:
+                         keep = False

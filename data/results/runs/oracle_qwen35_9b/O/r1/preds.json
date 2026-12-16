@@ -1,0 +1,152 @@
+{
+  "sympy__sympy-21847": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-21847",
+    "model_patch": "diff --git a/sympy/polys/monomials.py b/sympy/polys/monomials.py\nindex 0e84403307..d2cd3451e5 100755\n--- a/sympy/polys/monomials.py\n+++ b/sympy/polys/monomials.py\n@@ -127,7 +127,7 @@ def itermonomials(variables, max_degrees, min_degrees=None):\n                 for variable in item:\n                     if variable != 1:\n                         powers[variable] += 1\n-                if max(powers.values()) >= min_degree:\n+                if sum(powers.values()) >= min_degree:\n                     monomials_list_comm.append(Mul(*item))\n             yield from set(monomials_list_comm)\n         else:\n@@ -139,7 +139,7 @@ def itermonomials(variables, max_degrees, min_degrees=None):\n                 for variable in item:\n                     if variable != 1:\n                         powers[variable] += 1\n-                if max(powers.values()) >= min_degree:\n+                if sum(powers.values()) >= min_degree:\n                     monomials_list_non_comm.append(Mul(*item))\n             yield from set(monomials_list_non_comm)\n     else:\n"
+  },
+  "scikit-learn__scikit-learn-26323": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-26323",
+    "model_patch": "diff --git a/sklearn/compose/_column_transformer.py b/sklearn/compose/_column_transformer.py\nindex 4eddd12b1..16fff1d69 100644\n--- a/sklearn/compose/_column_transformer.py\n+++ b/sklearn/compose/_column_transformer.py\n@@ -303,6 +303,10 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):\n         for trans in transformers:\n             _safe_set_output(trans, transform=transform)\n \n+        # Also set the output for the remainder estimator if it's an estimator\n+        if self.remainder not in (\"passthrough\", \"drop\"):\n+            _safe_set_output(self.remainder, transform=transform)\n+\n         return self\n \n     def get_params(self, deep=True):\n"
+  },
+  "sympy__sympy-22714": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-22714",
+    "model_patch": "diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py\nindex 73c20334d0..ad06668efe 100755\n--- a/sympy/geometry/point.py\n+++ b/sympy/geometry/point.py\n@@ -152,7 +152,7 @@ def __new__(cls, *args, **kwargs):\n                         'warn' or 'ignore'.'''))\n         if any(coords[dim:]):\n             raise ValueError('Nonzero coordinates cannot be removed.')\n-        if any(a.is_number and im(a) for a in coords):\n+        if evaluate and any(a.is_number and im(a) for a in coords):\n             raise ValueError('Imaginary coordinates are not permitted.')\n         if not all(isinstance(a, Expr) for a in coords):\n             raise TypeError('Coordinates must be valid SymPy expressions.')\ndiff --git a/sympy/parsing/sympy_parser.py b/sympy/parsing/sympy_parser.py\nindex e403654cb4..68aac0d40e 100755\n--- a/sympy/parsing/sympy_parser.py\n+++ b/sympy/parsing/sympy_parser.py\n@@ -1129,7 +1129,7 @@ class EvaluateFalseTransformer(ast.NodeTransformer):\n         'acosh', 'acoth', 'acsch', 'asech', 'asinh', 'atanh',\n         'cos', 'cot', 'csc', 'sec', 'sin', 'tan',\n         'cosh', 'coth', 'csch', 'sech', 'sinh', 'tanh',\n-        'exp', 'ln', 'log', 'sqrt', 'cbrt',\n+        'exp', 'ln', 'log', 'sqrt', 'cbrt', 'Point2D', 'Point3D',\n     )\n \n     def flatten(self, args, func):\n"
+  },
+  "sympy__sympy-12489": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-12489",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-7757": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-7757",
+    "model_patch": "diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py\nindex 15f0d66e2..647d76b68 100644\n--- a/sphinx/util/inspect.py\n+++ b/sphinx/util/inspect.py\n@@ -520,15 +520,39 @@ def signature_from_str(signature: str) -> inspect.Signature:\n     args = definition.args\n     params = []\n \n+    # Calculate defaults for posonlyargs and args\n+    # defaults apply to the last len(defaults) parameters\n+    # which span both posonlyargs and args\n+    posonlyargs_count = len(args.posonlyargs)  # type: ignore\n+    args_count = len(args.args)\n+    defaults_count = len(args.defaults)\n+\n+    # Total number of parameters\n+    total_params = posonlyargs_count + args_count\n+\n     if hasattr(args, \"posonlyargs\"):\n-        for arg in args.posonlyargs:  # type: ignore\n+        for i, arg in enumerate(args.posonlyargs):  # type: ignore\n             annotation = ast_unparse(arg.annotation) or Parameter.empty\n+            # Calculate default for this posonlyarg\n+            # The default applies to the last defaults_count parameters\n+            # posonlyargs are at indices 0, 1, ..., posonlyargs_count-1 from the start\n+            param_pos = i\n+            if param_pos >= total_params - defaults_count:\n+                # Calculate the default index\n+                default_idx = param_pos - (total_params - defaults_count)\n+                default = ast_unparse(args.defaults[default_idx])\n+            else:\n+                default = Parameter.empty\n             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,\n-                                    annotation=annotation))\n+                                    default=default, annotation=annotation))\n \n     for i, arg in enumerate(args.args):\n-        if len(args.args) - i <= len(args.defaults):\n-            default = ast_unparse(args.defaults[-len(args.args) + i])\n+        # Calculate default for this arg\n+        # args are at indices posonlyargs_count, posonlyargs_count+1, ... from the start\n+        param_pos = posonlyargs_count + i\n+        if param_pos >= total_params - defaults_count:\n+            default_idx = param_pos - (total_params - defaults_count)\n+            default = ast_unparse(args.defaults[default_idx])\n         else:\n             default = Parameter.empty\n \n"
+  },
+  "pytest-dev__pytest-10356": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "pytest-dev__pytest-10356",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-8548": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-8548",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-23314": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-23314",
+    "model_patch": "diff --git a/lib/mpl_toolkits/mplot3d/axes3d.py b/lib/mpl_toolkits/mplot3d/axes3d.py\nindex 9db44b7994..5479bc1af0 100755\n--- a/lib/mpl_toolkits/mplot3d/axes3d.py\n+++ b/lib/mpl_toolkits/mplot3d/axes3d.py\n@@ -387,6 +387,8 @@ class Axes3D(Axes):\n \n     @martist.allow_rasterization\n     def draw(self, renderer):\n+        if not self.get_visible():\n+            return\n         self._unstale_viewLim()\n \n         # draw the background patch\n"
+  },
+  "pytest-dev__pytest-5787": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "pytest-dev__pytest-5787",
+    "model_patch": ""
+  },
+  "sympy__sympy-14248": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-14248",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-24627": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-24627",
+    "model_patch": "Summary of changes:\n\n1. Modified `lib/matplotlib/axes/_base.py`:\n   - Added `clear_figure=False` parameter to `__clear()` method\n   - Added code to decouple children from the axes by setting their `.axes` attribute to `None`\n   - Added code to set `.figure` attribute to `None` for children when `clear_figure=True`\n   - Modified `clear()` and `cla()` methods to accept `clear_figure` and `**kwargs` parameters\n   - When a subclass overrides `cla()` or `clear()`, call it without the `clear_figure` parameter to avoid breaking subclasses that don't accept this parameter\n\n2. Modified `lib/matplotlib/figure.py`:\n   - Modified `clear()` method to pass `clear_figure=True` when calling `ax.clear()` for each axes\n\nThese changes ensure that when `cla()` is called, the `.axes` attribute of child artists is set to `None`, but the `.figure` attribute is kept. When `clf()` is called, both `.axes` and `.figure` attributes of child artists are set to `None`.\n"
+  },
+  "sphinx-doc__sphinx-7454": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-7454",
+    "model_patch": ""
+  },
+  "astropy__astropy-13579": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "astropy__astropy-13579",
+    "model_patch": ""
+  },
+  "django__django-15741": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-15741",
+    "model_patch": "diff --git a/django/utils/formats.py b/django/utils/formats.py\nindex 3f38322d84..cbb6958b09 100644\n--- a/django/utils/formats.py\n+++ b/django/utils/formats.py\n@@ -7,6 +7,7 @@ from importlib import import_module\n \n from django.conf import settings\n from django.utils import dateformat, numberformat\n+from django.utils.encoding import force_str\n from django.utils.functional import lazy\n from django.utils.translation import check_for_language, get_language, to_locale\n \n@@ -106,6 +107,7 @@ def get_format(format_type, lang=None, use_l10n=None):\n     If use_l10n is provided and is not None, it forces the value to\n     be localized (or not), overriding the value of settings.USE_L10N.\n     \"\"\"\n+    format_type = force_str(format_type)\n     if use_l10n is None:\n         try:\n             use_l10n = settings._USE_L10N_INTERNAL\n"
+  },
+  "scikit-learn__scikit-learn-14496": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-14496",
+    "model_patch": ""
+  },
+  "django__django-16801": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-16801",
+    "model_patch": "diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py\nindex 7f8eb128e1..b3c570f046 100644\n--- a/django/db/models/fields/files.py\n+++ b/django/db/models/fields/files.py\n@@ -441,8 +441,10 @@ class ImageField(FileField):\n         # after their corresponding image field don't stay cleared by\n         # Model.__init__, see bug #11196.\n         # Only run post-initialization dimension update on non-abstract models\n-        if not cls._meta.abstract:\n-            signals.post_init.connect(self.update_dimension_fields, sender=cls)\n+        # with dimension fields.\n+        if self.width_field or self.height_field:\n+            if not cls._meta.abstract:\n+                signals.post_init.connect(self.update_dimension_fields, sender=cls)\n \n     def update_dimension_fields(self, instance, force=False, *args, **kwargs):\n         \"\"\"\n"
+  },
+  "django__django-13658": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-13658",
+    "model_patch": "diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py\nindex 1ba093e51f..e411e86348 100755\n--- a/django/core/management/__init__.py\n+++ b/django/core/management/__init__.py\n@@ -344,7 +344,7 @@ class ManagementUtility:\n         # Preprocess options to extract --settings and --pythonpath.\n         # These options could affect the commands that are available, so they\n         # must be processed early.\n-        parser = CommandParser(usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)\n+        parser = CommandParser(prog=self.prog_name, usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)\n         parser.add_argument('--settings')\n         parser.add_argument('--pythonpath')\n         parser.add_argument('args', nargs='*')  # catch-all\n"
+  },
+  "sympy__sympy-13877": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-13877",
+    "model_patch": ""
+  },
+  "django__django-12325": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-12325",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-11510": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-11510",
+    "model_patch": ""
+  },
+  "sympy__sympy-12419": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-12419",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-9602": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-9602",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-25232": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-25232",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-13989": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-13989",
+    "model_patch": "diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py\nindex 4b73d5229..9bbab4e04 100644\n--- a/lib/matplotlib/axes/_axes.py\n+++ b/lib/matplotlib/axes/_axes.py\n@@ -6686,7 +6686,7 @@ optional.\n \n         density = bool(density) or bool(normed)\n         if density and not stacked:\n-            hist_kwargs = dict(density=density)\n+            hist_kwargs.update(density=density)\n \n         # List to store all the top coordinates of the histograms\n         tops = []\n"
+  },
+  "matplotlib__matplotlib-24149": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-24149",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-7910": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-7910",
+    "model_patch": ""
+  },
+  "astropy__astropy-14369": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "astropy__astropy-14369",
+    "model_patch": ""
+  },
+  "django__django-13212": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-13212",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-13124": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-13124",
+    "model_patch": ""
+  },
+  "django__django-14155": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-14155",
+    "model_patch": ""
+  }
+}

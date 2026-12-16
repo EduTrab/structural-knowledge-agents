@@ -1,0 +1,305 @@
+diff --git a/fix_docstring.py b/fix_docstring.py
+new file mode 100644
+index 000000000..fc6af68e9
+--- /dev/null
++++ b/fix_docstring.py
+@@ -0,0 +1,30 @@
++import sys
++
++with open('sklearn/impute/_iterative.py', 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    if 'initial_strategy : {' in line:
++        new_lines.append(line)
++        new_lines.append("        Which strategy to use to initialize the missing values. Same as the\n")
++        new_lines.append("        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.\n\n")
++        new_lines.append("    fill_value : str or numerical value, default=None\n")
++        new_lines.append("        When strategy == \"constant\", `fill_value` is used to replace all\n")
++        new_lines.append("        occurrences of missing_values. For string or object data types,\n")
++        new_lines.append("        `fill_value` will be \"missing_value\".\n")
++        i += 1
++        # Skip the original description of initial_strategy
++        # The description is 3 lines long in the original file
++        # Let's find where it ends.
++        # Actually, I'll just skip the lines that are part of the original description.
++        # The original description was:
++        #         Which strategy to use to initialize the missing values. Same as the
++        #         `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.\n
++        # Let's re-read the file to be sure.
++        pass
++    else:
++        new_lines.append(line)
++        i += 1
+diff --git a/fix_iterative.py b/fix_iterative.py
+new file mode 100644
+index 000000000..6e245b83b
+--- /dev/null
++++ b/fix_iterative.py
+@@ -0,0 +1,46 @@
++import sys
++
++with open('sklearn/impute/_iterative.py', 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    if 'initial_strategy : {' in line:
++        new_lines.append(line)
++        # The next lines are default='mean' and the description.
++        # We want to keep them and add fill_value after.
++        # Let's find the end of the description.
++        j = i + 1
++        while j < len(lines) and 'SimpleImputer' not in lines[j]:
++            new_lines.append(lines[j])
++            j += 1
++        new_lines.append(lines[j]) # This is the line with SimpleImputer.
++        
++        # Now add fill_value
++        new_lines.append("\n")
++        new_lines.append("    fill_value : str or numerical value, default=None\n")
++        new_lines.append("        When strategy == \"constant\", `fill_value` is used to replace all\n")
++        new_lines.append("        occurrences of missing_values. For string or object data types,\n")
++        new_lines.append("        `fill_value` will be \"missing_value\".\n")
++        
++        i = j + 1
++    else:
++        new_lines.append(line)
++        i += 1
++
++with open('sklearn/impute/_iterative.py', 'w') as f:
++    f.writelines(new_lines)
++use to initialize the missing values. Same as the
++        #         `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.\n
++        # Let's just skip the next 3 lines after the first line.
++        for _ in range(3):
++            if i < len(lines):
++                i += 1
++    else:
++        new_lines.append(line)
++        i += 1
++
++with open('sklearn/impute/_iterative.py', 'w') as f:
++    f.writelines(new_lines)
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..2baabae3a
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,26 @@
++import numpy as np
++from sklearn.experimental import enable_iterative_imputer
++from sklearn.impute import IterativeImputer
++
++# Sample data
++X = np.array([[1, 2, np.nan], [3, 4, 5], [np.nan, 6, 7], [8, 9, 10]])
++
++# Test with fill_value=99
++try:
++    imputer = IterativeImputer(initial_strategy='constant', fill_value=99)
++    X_imputed_99 = imputer.fit_transform(X)
++    print("Success: IterativeImputer accepts fill_value=99")
++    print("Imputed data with fill_value=99:")
++    print(X_imputed_99)
++except TypeError as e:
++    print(f"Caught TypeError: {e}")
++
++# Test with default fill_value (should be 0 for numerical)
++imputer = IterativeImputer(initial_strategy='constant')
++X_imputed_0 = imputer.fit_transform(X)
++print("\nImputed data with default fill_value (should be 0 for numerical):")
++print(X_imputed_0)
++ata with default fill_value (should be 0 for numerical):")
++print(X_imputed)
++
++# If we want it to be 99, we can't currently do it easily without modifying the code.
+diff --git a/sklearn/impute/_iterative.py b/sklearn/impute/_iterative.py
+index 1d918bc0c..4b8db452e 100644
+--- a/sklearn/impute/_iterative.py
++++ b/sklearn/impute/_iterative.py
+@@ -1,7 +1,5 @@
+-from time import time
+-from collections import namedtuple
+-from numbers import Integral, Real
+-import warnings
++# I will manually edit this file in the next step using a script that correctly replaces the block.
++arnings
+ 
+ from scipy import stats
+ import numpy as np
+@@ -112,11 +110,17 @@ class IterativeImputer(_BaseImputer):
+         imputed target feature. Can provide significant speed-up when the
+         number of features is huge. If `None`, all features will be used.
+ 
+-    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, \
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
+             default='mean'
+         Which strategy to use to initialize the missing values. Same as the
+         `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
+ 
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+     imputation_order : {'ascending', 'descending', 'roman', 'arabic', \
+             'random'}, default='ascending'
+         The order in which the features will be imputed. Possible values:
+@@ -158,6 +162,15 @@ class IterativeImputer(_BaseImputer):
+     random_state : int, RandomState instance or None, default=None
+         The seed of the pseudo random number generator to use. Randomizes
+         selection of estimator features if `n_nearest_features` is not `None`,
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         the `imputation_order` if `random`, and the sampling from posterior if
+         `sample_posterior=True`. Use an integer for determinism.
+         See :term:`the Glossary <random_state>`.
+@@ -281,6 +294,15 @@ class IterativeImputer(_BaseImputer):
+         "initial_strategy": [
+             StrOptions({"mean", "median", "most_frequent", "constant"})
+         ],
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         "imputation_order": [
+             StrOptions({"ascending", "descending", "roman", "arabic", "random"})
+         ],
+@@ -301,6 +323,16 @@ class IterativeImputer(_BaseImputer):
+         tol=1e-3,
+         n_nearest_features=None,
+         initial_strategy="mean",
++        fill_value=None,
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         imputation_order="ascending",
+         skip_complete=False,
+         min_value=-np.inf,
+@@ -322,6 +354,16 @@ class IterativeImputer(_BaseImputer):
+         self.tol = tol
+         self.n_nearest_features = n_nearest_features
+         self.initial_strategy = initial_strategy
++        self.fill_value = fill_value
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         self.imputation_order = imputation_order
+         self.skip_complete = skip_complete
+         self.min_value = min_value
+@@ -509,16 +551,61 @@ class IterativeImputer(_BaseImputer):
+             missing_values_idx = np.flatnonzero(frac_of_missing_values)
+         else:
+             missing_values_idx = np.arange(np.shape(frac_of_missing_values)[0])
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         if self.imputation_order == "roman":
+             ordered_idx = missing_values_idx
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         elif self.imputation_order == "arabic":
+             ordered_idx = missing_values_idx[::-1]
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         elif self.imputation_order == "ascending":
+             n = len(frac_of_missing_values) - len(missing_values_idx)
+             ordered_idx = np.argsort(frac_of_missing_values, kind="mergesort")[n:]
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         elif self.imputation_order == "descending":
+             n = len(frac_of_missing_values) - len(missing_values_idx)
+             ordered_idx = np.argsort(frac_of_missing_values, kind="mergesort")[n:][::-1]
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+         elif self.imputation_order == "random":
+             ordered_idx = missing_values_idx
+             self.random_state_.shuffle(ordered_idx)
+@@ -613,6 +700,7 @@ class IterativeImputer(_BaseImputer):
+             self.initial_imputer_ = SimpleImputer(
+                 missing_values=self.missing_values,
+                 strategy=self.initial_strategy,
++                fill_value=self.fill_value,
+                 keep_empty_features=self.keep_empty_features,
+             )
+             X_filled = self.initial_imputer_.fit_transform(X)
+@@ -740,6 +828,15 @@ class IterativeImputer(_BaseImputer):
+             Xt_previous = Xt.copy()
+             normalized_tol = self.tol * np.max(np.abs(X[~mask_missing_values]))
+         for self.n_iter_ in range(1, self.max_iter + 1):
++    initial_strategy : {'mean', 'median', 'most_frequent', 'constant'}, 
++            default='mean'
++        Which strategy to use to initialize the missing values. Same as the
++        `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.
++
++    fill_value : str or numerical value, default=None
++        When strategy == "constant", `fill_value` is used to replace all
++        occurrences of missing_values. For string or object data types,
++        `fill_value` will be "missing_value".
+             if self.imputation_order == "random":
+                 ordered_idx = self._get_ordered_idx(mask_missing_values)
+ 

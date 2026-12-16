@@ -1,0 +1,46 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..6094cf20f 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -369,16 +369,34 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
+-            # docutils "standard" includes, do not do path processing
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+-        self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+-
+-
++        
++        with open(filename, "r", encoding=self.env.config.source_encoding) as f:
++            content = f.read()
++        
++        docname = self.env.project.path2doc(filename)
++        if docname:
++            arg = [content]
++            self.env.events.emit('source-read', docname, arg)
++            content = arg[0]
++        
++        import tempfile
++        import os
++        with tempfile.NamedTemporaryFile(mode="w", delete=False, 
++                                         encoding=self.env.config.source_encoding) as tf:
++            tf.write(content)
++            temp_path = tf.name
++        
++        try:
++            self.arguments[0] = temp_path
++            self.state.document.settings.record_dependencies.add(filename)
++            return BaseInclude.run(self)
++        finally:
++            if os.path.exists(temp_path):
++                os.remove(temp_path)
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+     directives.register_directive('sectionauthor', Author)

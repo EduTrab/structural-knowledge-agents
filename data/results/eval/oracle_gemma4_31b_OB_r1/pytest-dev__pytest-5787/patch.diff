@@ -1,0 +1,199 @@
+diff --git a/src/_pytest/reports.py b/src/_pytest/reports.py
+index 4682d5b6e..d9c91ccf5 100644
+--- a/src/_pytest/reports.py
++++ b/src/_pytest/reports.py
+@@ -11,7 +11,7 @@ from _pytest._code.code import ReprFileLocation
+ from _pytest._code.code import ReprFuncArgs
+ from _pytest._code.code import ReprLocals
+ from _pytest._code.code import ReprTraceback
+-from _pytest._code.code import TerminalRepr
++from _pytest._code.code import TerminalRepr, ExceptionChainRepr
+ from _pytest.outcomes import skip
+ from _pytest.pathlib import Path
+ 
+@@ -28,6 +28,40 @@ def getslaveinfoline(node):
+         return s
+ 
+ 
++def _unserialize_traceback(rt_data, report_class, reportdict):
++    unserialized_entries = []
++    for entry_data in rt_data["reprentries"]:
++        data = entry_data["data"]
++        entry_type = entry_data["type"]
++        if entry_type == "ReprEntry":
++            reprfuncargs = None
++            reprfileloc = None
++            reprlocals = None
++            if data["reprfuncargs"]:
++                reprfuncargs = ReprFuncArgs(**data["reprfuncargs"])
++            if data["reprfileloc"]:
++                reprfileloc = ReprFileLocation(**data["reprfileloc"])
++            if data["reprlocals"]:
++                reprlocals = ReprLocals(data["reprlocals"]["lines"])
++            reprentry = ReprEntry(
++                lines=data["lines"],
++                reprfuncargs=reprfuncargs,
++                reprlocals=reprlocals,
++                filelocrepr=reprfileloc,
++                style=data["style"],
++            )
++        elif entry_type == "ReprEntryNative":
++            reprentry = ReprEntryNative(data["lines"])
++        else:
++            _report_unserialization_failure(entry_type, report_class, reportdict)
++        unserialized_entries.append(reprentry)
++    rt_data_copy = rt_data.copy()
++    rt_data_copy["reprentries"] = unserialized_entries
++    return ReprTraceback(**rt_data_copy)
++
++def _unserialize_crash(rc_data):
++    return ReprFileLocation(**rc_data)
++
+ class BaseReport:
+     when = None  # type: Optional[str]
+     location = None
+@@ -154,19 +188,14 @@ class BaseReport:
+     def _to_json(self):
+         """
+         This was originally the serialize_report() function from xdist (ca03269).
+-
+         Returns the contents of this report as a dict of builtin entries, suitable for
+         serialization.
+-
+         Experimental method.
+         """
+-
+-        def disassembled_report(rep):
+-            reprtraceback = rep.longrepr.reprtraceback.__dict__.copy()
+-            reprcrash = rep.longrepr.reprcrash.__dict__.copy()
+-
++        def serialize_traceback(rt):
++            rt_dict = rt.__dict__.copy()
+             new_entries = []
+-            for entry in reprtraceback["reprentries"]:
++            for entry in rt_dict["reprentries"]:
+                 entry_data = {
+                     "type": type(entry).__name__,
+                     "data": entry.__dict__.copy(),
+@@ -175,15 +204,28 @@ class BaseReport:
+                     if hasattr(value, "__dict__"):
+                         entry_data["data"][key] = value.__dict__.copy()
+                 new_entries.append(entry_data)
+-
+-            reprtraceback["reprentries"] = new_entries
+-
++            rt_dict["reprentries"] = new_entries
++            return rt_dict
++        def serialize_crash(rc):
++            return rc.__dict__.copy()
++        def disassembled_report(rep):
++            if isinstance(rep.longrepr, ExceptionChainRepr):
++                chain = []
++                for rt, rc, descr in rep.longrepr.chain:
++                    chain.append((serialize_traceback(rt), serialize_crash(rc), descr))
++                return {
++                    "chain": chain,
++                    "sections": rep.longrepr.sections,
++                    "is_chain": True,
++                }
++            reprtraceback = serialize_traceback(rep.longrepr.reprtraceback)
++            reprcrash = serialize_crash(rep.longrepr.reprcrash)
+             return {
+                 "reprcrash": reprcrash,
+                 "reprtraceback": reprtraceback,
+                 "sections": rep.longrepr.sections,
++                "is_chain": False,
+             }
+-
+         d = self.__dict__.copy()
+         if hasattr(self.longrepr, "toterminal"):
+             if hasattr(self.longrepr, "reprtraceback") and hasattr(
+@@ -200,68 +242,41 @@ class BaseReport:
+             elif name == "result":
+                 d[name] = None  # for now
+         return d
+-
+     @classmethod
+     def _from_json(cls, reportdict):
+         """
+         This was originally the serialize_report() function from xdist (ca03269).
+-
+         Factory method that returns either a TestReport or CollectReport, depending on the calling
+         class. It's the callers responsibility to know which class to pass here.
+-
+         Experimental method.
+         """
+         if reportdict["longrepr"]:
+-            if (
+-                "reprcrash" in reportdict["longrepr"]
+-                and "reprtraceback" in reportdict["longrepr"]
++            lr_data = reportdict["longrepr"]
++            if lr_data.get("is_chain"):
++                chain_data = lr_data["chain"]
++                unserialized_chain = []
++                for rt_data, rc_data, descr in chain_data:
++                    rt = _unserialize_traceback(rt_data, cls, reportdict)
++                    rc = _unserialize_crash(rc_data)
++                    unserialized_chain.append((rt, rc, descr))
++                exception_info = ExceptionChainRepr(unserialized_chain)
++                for section in lr_data["sections"]:
++                    exception_info.addsection(*section)
++                reportdict["longrepr"] = exception_info
++            elif (
++                "reprcrash" in lr_data
++                and "reprtraceback" in lr_data
+             ):
+-
+-                reprtraceback = reportdict["longrepr"]["reprtraceback"]
+-                reprcrash = reportdict["longrepr"]["reprcrash"]
+-
+-                unserialized_entries = []
+-                reprentry = None
+-                for entry_data in reprtraceback["reprentries"]:
+-                    data = entry_data["data"]
+-                    entry_type = entry_data["type"]
+-                    if entry_type == "ReprEntry":
+-                        reprfuncargs = None
+-                        reprfileloc = None
+-                        reprlocals = None
+-                        if data["reprfuncargs"]:
+-                            reprfuncargs = ReprFuncArgs(**data["reprfuncargs"])
+-                        if data["reprfileloc"]:
+-                            reprfileloc = ReprFileLocation(**data["reprfileloc"])
+-                        if data["reprlocals"]:
+-                            reprlocals = ReprLocals(data["reprlocals"]["lines"])
+-
+-                        reprentry = ReprEntry(
+-                            lines=data["lines"],
+-                            reprfuncargs=reprfuncargs,
+-                            reprlocals=reprlocals,
+-                            filelocrepr=reprfileloc,
+-                            style=data["style"],
+-                        )
+-                    elif entry_type == "ReprEntryNative":
+-                        reprentry = ReprEntryNative(data["lines"])
+-                    else:
+-                        _report_unserialization_failure(entry_type, cls, reportdict)
+-                    unserialized_entries.append(reprentry)
+-                reprtraceback["reprentries"] = unserialized_entries
+-
++                rt = _unserialize_traceback(lr_data["reprtraceback"], cls, reportdict)
++                rc = _unserialize_crash(lr_data["reprcrash"])
+                 exception_info = ReprExceptionInfo(
+-                    reprtraceback=ReprTraceback(**reprtraceback),
+-                    reprcrash=ReprFileLocation(**reprcrash),
++                    reprtraceback=rt,
++                    reprcrash=rc,
+                 )
+-
+-                for section in reportdict["longrepr"]["sections"]:
++                for section in lr_data["sections"]:
+                     exception_info.addsection(*section)
+                 reportdict["longrepr"] = exception_info
+-
+         return cls(**reportdict)
+-
+-
+ def _report_unserialization_failure(type_name, report_class, reportdict):
+     url = "https://github.com/pytest-dev/pytest/issues"
+     stream = py.io.TextIO()

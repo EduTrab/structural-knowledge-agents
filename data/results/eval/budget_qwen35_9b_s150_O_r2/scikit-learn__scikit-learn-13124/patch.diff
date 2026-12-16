@@ -1,0 +1,48 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..9acc41eb7 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -650,11 +650,38 @@ class StratifiedKFold(_BaseKFold):
+         # classes
+         # NOTE: Passing the data corresponding to ith class say X[y==class_i]
+         # will break when the data is not 100% stratifiable for all classes.
+-        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
+-        per_cls_cvs = [
+-            KFold(self.n_splits, shuffle=self.shuffle,
+-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
+-            for count in y_counts]
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            # Note: We use max(count, n_splits) to handle the case when
++            # n_splits > count, which would otherwise raise a ValueError.
++            # The shuffle is applied to the actual indices, not the placeholder.
++            # Note: We use shuffle=False here because we already shuffled the
++            # indices. KFold with shuffle=True would shuffle again, which is
++            # redundant and could lead to inconsistent behavior.
++            # We use max(count, n_splits) to avoid ValueError when n_splits > count.
++            # When n_splits > count, we use a placeholder array of zeros.
++            # The test indices returned will be positions in the placeholder,
++            # and we map them back to the actual sample indices.
++            # When n_splits > count, use placeholder array
++            if count >= self.n_splits:
++                per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                        random_state=rng).split(cls_indices))
++            else:
++                # Use placeholder array to avoid ValueError
++                placeholder = np.zeros(max(count, self.n_splits))
++                per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                        random_state=rng).split(placeholder))
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):

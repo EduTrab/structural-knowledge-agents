@@ -1,0 +1,1278 @@
+diff --git a/debug_regular_init.py b/debug_regular_init.py
+new file mode 100644
+index 000000000..7a392b141
+--- /dev/null
++++ b/debug_regular_init.py
+@@ -0,0 +1,56 @@
++"""Debug regular init issue."""
++import sys
++sys.path.insert(0, '/testbed')
++
++from sphinx.ext.napoleon import _skip_member
++from sphinx.config import Config
++
++
++class MockApp:
++    def __init__(self):
++        self.config = Config()
++        self.config.napoleon_include_init_with_doc = True
++        self.config.napoleon_include_private_with_doc = False
++        self.config.napoleon_include_special_with_doc = False
++
++
++class RegularClass:
++    def __init__(self):
++        """Regular init docstring."""
++        pass
++
++
++obj = RegularClass.__init__
++app = MockApp()
++
++print(f"obj: {obj}")
++print(f"obj.__qualname__: {obj.__qualname__}")
++print(f"obj.__module__: {obj.__module__}")
++print(f"obj.__doc__: {obj.__doc__}")
++
++result = _skip_member(app, 'class', '__init__', obj, True, None)
++print(f"result: {result}")
++
++# Let's trace through the logic
++qualname = getattr(obj, '__qualname__', '')
++cls_path, _, _ = qualname.rpartition('.')
++print(f"\nDebug info:")
++print(f"  qualname: {qualname}")
++print(f"  cls_path: {cls_path}")
++has_doc = getattr(obj, '__doc__', False)
++print(f"  has_doc: {has_doc}")
++
++if cls_path:
++    try:
++        import importlib
++        import functools as ft
++        mod = importlib.import_module(obj.__module__)
++        mod_path = cls_path.split('.')
++        cls = ft.reduce(getattr, mod_path, mod)
++        print(f"  cls: {cls}")
++        print(f"  hasattr(cls, '__init__'): {hasattr(cls, '__init__')}")
++        print(f"  '__init__' in cls.__dict__: {'__init__' in cls.__dict__}")
++        cls_is_owner = (cls and hasattr(cls, '__init__') and '__init__' in cls.__dict__)
++        print(f"  cls_is_owner: {cls_is_owner}")
++    except Exception as e:
++        print(f"  Exception: {type(e).__name__}: {e}")
+diff --git a/debug_regular_init2.py b/debug_regular_init2.py
+new file mode 100644
+index 000000000..12fbbd5e4
+--- /dev/null
++++ b/debug_regular_init2.py
+@@ -0,0 +1,41 @@
++"""Debug regular init issue - in function."""
++import sys
++sys.path.insert(0, '/testbed')
++
++from sphinx.ext.napoleon import _skip_member
++from sphinx.config import Config
++
++
++class MockApp:
++    def __init__(self):
++        self.config = Config()
++        self.config.napoleon_include_init_with_doc = True
++        self.config.napoleon_include_private_with_doc = False
++        self.config.napoleon_include_special_with_doc = False
++
++
++def test_regular_init():
++    """Test that regular __init__ still works."""
++    class RegularClass:
++        def __init__(self):
++            """Regular init docstring."""
++            pass
++    
++    obj = RegularClass.__init__
++    app = MockApp()
++    
++    print(f"obj: {obj}")
++    print(f"obj.__qualname__: {obj.__qualname__}")
++    print(f"obj.__module__: {obj.__module__}")
++    print(f"obj.__doc__: {obj.__doc__}")
++    
++    result = _skip_member(app, 'class', '__init__', obj, True, None)
++    print(f"result: {result}")
++    
++    return result
++
++
++result = test_regular_init()
++print(f"\nFinal result: {result}")
++print(f"Expected: False")
++print(f"Test {'PASSED' if result is False else 'FAILED'}")
+diff --git a/decorator_module.py b/decorator_module.py
+new file mode 100644
+index 000000000..ad60722a9
+--- /dev/null
++++ b/decorator_module.py
+@@ -0,0 +1,10 @@
++"""A module with a decorator."""
++import functools
++
++
++def my_decorator(func):
++    """A decorator defined in a different module."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
+diff --git a/fix_napoleon.py b/fix_napoleon.py
+new file mode 100644
+index 000000000..81429a638
+--- /dev/null
++++ b/fix_napoleon.py
+@@ -0,0 +1,47 @@
++"""Script to apply the fix to napoleon/__init__.py"""
++
++# Read the file
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the problematic code
++# The old code:
++# if '.' in cls_path:
++#     import importlib
++#     import functools
++#     mod = importlib.import_module(obj.__module__)
++#     mod_path = cls_path.split('.')
++#     cls = functools.reduce(getattr, mod_path, mod)
++# else:
++#     cls = obj.__globals__[cls_path]
++
++# The new code (always use importlib approach):
++old_code = """                    if '.' in cls_path:
++                        import importlib
++                        import functools
++
++                        mod = importlib.import_module(obj.__module__)
++                        mod_path = cls_path.split('.')
++                        cls = functools.reduce(getattr, mod_path, mod)
++                    else:
++                        cls = obj.__globals__[cls_path]"""
++
++new_code = """                    import importlib
++                    import functools
++
++                    mod = importlib.import_module(obj.__module__)
++                    mod_path = cls_path.split('.')
++                    cls = functools.reduce(getattr, mod_path, mod)"""
++
++# Replace the old code with the new code
++if old_code in content:
++    content = content.replace(old_code, new_code)
++    print("Fix applied successfully!")
++else:
++    print("Could not find the old code to replace")
++    print("Looking for:")
++    print(old_code)
++
++# Write the file back
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'w') as f:
++    f.write(content)
+diff --git a/fix_napoleon2.py b/fix_napoleon2.py
+new file mode 100644
+index 000000000..44711f517
+--- /dev/null
++++ b/fix_napoleon2.py
+@@ -0,0 +1,47 @@
++"""Script to fix the indentation error in napoleon/__init__.py"""
++
++# Read the file
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'r') as f:
++    lines = f.readlines()
++
++# Find and remove the duplicate lines
++# The duplicate starts around line 465
++new_lines = []
++skip_next = False
++for i, line in enumerate(lines):
++    # Check if this is the duplicate (line 465 onwards)
++    if i >= 464 and 'return None' in line:
++        # Check if the next line is also 'return None'
++        if i + 1 < len(lines) and 'return None' in lines[i + 1]:
++            # Skip the duplicate
++            skip_next = True
++            continue
++    
++    if skip_next and 'if ((is_special and inc_special) or' in line:
++        # Skip this line too
++        continue
++    
++    if skip_next and '(is_private and inc_private) or' in line:
++        # Skip this line too
++        continue
++    
++    if skip_next and '(is_init and inc_init)):' in line:
++        # Skip this line too
++        continue
++    
++    if skip_next and 'return False' in line:
++        # Skip this line too
++        continue
++    
++    if skip_next and '    return None' in line:
++        # Skip this line too
++        skip_next = False
++        continue
++    
++    new_lines.append(line)
++
++# Write the file back
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'w') as f:
++    f.writelines(new_lines)
++
++print("Fix applied successfully!")
+diff --git a/fix_napoleon3.py b/fix_napoleon3.py
+new file mode 100644
+index 000000000..beac3e4f0
+--- /dev/null
++++ b/fix_napoleon3.py
+@@ -0,0 +1,14 @@
++"""Script to fix the duplicate lines in napoleon/__init__.py"""
++
++# Read the file
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'r') as f:
++    lines = f.readlines()
++
++# Remove lines 461-464 (0-indexed: 460-463)
++new_lines = lines[:460] + lines[464:]
++
++# Write the file back
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'w') as f:
++    f.writelines(new_lines)
++
++print("Fix applied successfully!")
+diff --git a/fix_napoleon4.py b/fix_napoleon4.py
+new file mode 100644
+index 000000000..8a7255570
+--- /dev/null
++++ b/fix_napoleon4.py
+@@ -0,0 +1,23 @@
++"""Script to fix the duplicate lines in napoleon/__init__.py"""
++
++# Read the file
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'r') as f:
++    lines = f.readlines()
++
++# Remove lines 461-464 (0-indexed: 460-463)
++# But wait, after the first fix, the line numbers might have changed
++# Let me find the duplicates by content instead
++
++new_lines = []
++seen_return_none = False
++for i, line in enumerate(lines):
++    # Skip lines 461-464 (the duplicates)
++    if i >= 460 and i <= 463:
++        continue
++    new_lines.append(line)
++
++# Write the file back
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'w') as f:
++    f.writelines(new_lines)
++
++print("Fix applied successfully!")
+diff --git a/sphinx/ext/napoleon/__init__.py b/sphinx/ext/napoleon/__init__.py
+index 10b1ff3a3..4b0936fe7 100644
+--- a/sphinx/ext/napoleon/__init__.py
++++ b/sphinx/ext/napoleon/__init__.py
+@@ -430,15 +430,12 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,
+             cls_path, _, _ = qualname.rpartition('.')
+             if cls_path:
+                 try:
+-                    if '.' in cls_path:
+-                        import importlib
+-                        import functools
+-
+-                        mod = importlib.import_module(obj.__module__)
+-                        mod_path = cls_path.split('.')
+-                        cls = functools.reduce(getattr, mod_path, mod)
+-                    else:
+-                        cls = obj.__globals__[cls_path]
++                    import importlib
++                    import functools
++
++                    mod = importlib.import_module(obj.__module__)
++                    mod_path = cls_path.split('.')
++                    cls = functools.reduce(getattr, mod_path, mod)
+                 except Exception:
+                     cls_is_owner = False
+                 else:
+diff --git a/test_class_module.py b/test_class_module.py
+new file mode 100644
+index 000000000..3c673d644
+--- /dev/null
++++ b/test_class_module.py
+@@ -0,0 +1,11 @@
++"""A module with a class that uses a decorator from another module."""
++from decorator_module import my_decorator
++
++
++class TestClass:
++    """A test class."""
++    
++    @my_decorator
++    def __init__(self):
++        """Init docstring."""
++        pass
+diff --git a/test_cross_module.py b/test_cross_module.py
+new file mode 100644
+index 000000000..d2d5d6a72
+--- /dev/null
++++ b/test_cross_module.py
+@@ -0,0 +1,39 @@
++"""Test cross-module decorator issue."""
++import sys
++sys.path.insert(0, '/testbed')
++
++from test_class_module import TestClass
++
++# Get the method
++init_method = TestClass.__init__
++
++print(f"init_method: {init_method}")
++print(f"init_method.__module__: {init_method.__module__}")
++print(f"init_method.__qualname__: {init_method.__qualname__}")
++print(f"init_method.__globals__ module: {init_method.__globals__.get('__name__', 'N/A')}")
++print(f"'TestClass' in init_method.__globals__: {'TestClass' in init_method.__globals__}")
++
++# Check the qualname
++qualname = init_method.__qualname__
++cls_path, _, _ = qualname.rpartition('.')
++print(f"\ncls_path: {cls_path}")
++
++# Try to access the class using the old approach
++if cls_path:
++    try:
++        cls = init_method.__globals__[cls_path]
++        print(f"OLD approach: Success! cls = {cls}")
++    except (KeyError, AttributeError) as e:
++        print(f"OLD approach: Failed! {type(e).__name__}: {e}")
++
++# Try to access the class using the new approach
++if cls_path:
++    try:
++        import importlib
++        import functools as ft
++        mod = importlib.import_module(init_method.__module__)
++        mod_path = cls_path.split('.')
++        cls = ft.reduce(getattr, mod_path, mod)
++        print(f"NEW approach: Success! cls = {cls}")
++    except Exception as e:
++        print(f"NEW approach: Failed! {type(e).__name__}: {e}")
+diff --git a/test_decorated_init.py b/test_decorated_init.py
+new file mode 100644
+index 000000000..4876e5d0c
+--- /dev/null
++++ b/test_decorated_init.py
+@@ -0,0 +1,67 @@
++"""Test script to reproduce the decorated __init__ issue."""
++import functools
++
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    def __init__(self):
++        """
++        This is the __init__ docstring.
++        
++        It should appear in the docs when napoleon_include_init_with_doc is True.
++        """
++        pass
++
++
++# Decorate __init__ after class definition
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++DistributedTrainerReplicated.__init__ = my_decorator(DistributedTrainerReplicated.__init__)
++
++
++def test_decorated_init():
++    """Test that decorated __init__ is recognized."""
++    obj = DistributedTrainerReplicated.__init__
++    
++    print(f"obj: {obj}")
++    print(f"obj.__doc__: {obj.__doc__}")
++    print(f"obj.__qualname__: {getattr(obj, '__qualname__', 'N/A')}")
++    print(f"obj.__module__: {getattr(obj, '__module__', 'N/A')}")
++    print(f"obj.__globals__: {getattr(obj, '__globals__', 'N/A')}")
++    
++    # Check if we can access the class
++    qualname = getattr(obj, '__qualname__', '')
++    cls_path, _, _ = qualname.rpartition('.')
++    print(f"cls_path: {cls_path}")
++    
++    if cls_path:
++        try:
++            cls = obj.__globals__[cls_path]
++            print(f"cls via __globals__: {cls}")
++        except KeyError as e:
++            print(f"ERROR: KeyError when accessing obj.__globals__[{cls_path}]: {e}")
++            print(f"obj.__globals__ keys: {list(obj.__globals__.keys())[:10]}")
++        except Exception as e:
++            print(f"ERROR: {type(e).__name__}: {e}")
++    
++    # Try alternative approach
++    if cls_path:
++        try:
++            import importlib
++            import functools as ft
++            mod = importlib.import_module(obj.__module__)
++            mod_path = cls_path.split('.')
++            cls = ft.reduce(getattr, mod_path, mod)
++            print(f"cls via importlib: {cls}")
++        except Exception as e:
++            print(f"ERROR with importlib approach: {type(e).__name__}: {e}")
++
++
++if __name__ == "__main__":
++    test_decorated_init()
+diff --git a/test_decorated_init2.py b/test_decorated_init2.py
+new file mode 100644
+index 000000000..046d6b8d9
+--- /dev/null
++++ b/test_decorated_init2.py
+@@ -0,0 +1,65 @@
++"""Test script to reproduce the decorated __init__ issue."""
++import functools
++
++
++def my_decorator(func):
++    """A decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """
++        This is the __init__ docstring.
++        
++        It should appear in the docs when napoleon_include_init_with_doc is True.
++        """
++        pass
++
++
++def test_decorated_init():
++    """Test that decorated __init__ is recognized."""
++    obj = DistributedTrainerReplicated.__init__
++    
++    print(f"obj: {obj}")
++    print(f"obj.__doc__: {obj.__doc__}")
++    print(f"obj.__qualname__: {getattr(obj, '__qualname__', 'N/A')}")
++    print(f"obj.__module__: {getattr(obj, '__module__', 'N/A')}")
++    print(f"'DistributedTrainerReplicated' in obj.__globals__: {'DistributedTrainerReplicated' in obj.__globals__}")
++    
++    # Check if we can access the class
++    qualname = getattr(obj, '__qualname__', '')
++    cls_path, _, _ = qualname.rpartition('.')
++    print(f"cls_path: {cls_path}")
++    
++    if cls_path:
++        try:
++            cls = obj.__globals__[cls_path]
++            print(f"cls via __globals__: {cls}")
++        except KeyError as e:
++            print(f"ERROR: KeyError when accessing obj.__globals__[{cls_path}]: {e}")
++            print(f"obj.__globals__ has keys: {list(obj.__globals__.keys())}")
++        except Exception as e:
++            print(f"ERROR: {type(e).__name__}: {e}")
++    
++    # Try alternative approach
++    if cls_path:
++        try:
++            import importlib
++            import functools as ft
++            mod = importlib.import_module(obj.__module__)
++            mod_path = cls_path.split('.')
++            cls = ft.reduce(getattr, mod_path, mod)
++            print(f"cls via importlib: {cls}")
++        except Exception as e:
++            print(f"ERROR with importlib approach: {type(e).__name__}: {e}")
++
++
++if __name__ == "__main__":
++    test_decorated_init()
+diff --git a/test_decorated_init3.py b/test_decorated_init3.py
+new file mode 100644
+index 000000000..a561d4f64
+--- /dev/null
++++ b/test_decorated_init3.py
+@@ -0,0 +1,79 @@
++"""Test script to reproduce the decorated __init__ issue."""
++import functools
++
++
++def my_decorator(func):
++    """A decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """
++        This is the __init__ docstring.
++        
++        It should appear in the docs when napoleon_include_init_with_doc is True.
++        """
++        pass
++
++
++# Simulate what _skip_member does
++def simulate_skip_member(obj, name):
++    """Simulate the _skip_member function logic."""
++    what = 'class'
++    qualname = getattr(obj, '__qualname__', '')
++    cls_path, _, _ = qualname.rpartition('.')
++    
++    print(f"\nSimulating _skip_member for {name}")
++    print(f"  qualname: {qualname}")
++    print(f"  cls_path: {cls_path}")
++    print(f"  name: {name}")
++    
++    if cls_path:
++        try:
++            if '.' in cls_path:
++                import importlib
++                import functools as ft
++                mod = importlib.import_module(obj.__module__)
++                mod_path = cls_path.split('.')
++                cls = ft.reduce(getattr, mod_path, mod)
++                print(f"  Using importlib approach")
++            else:
++                print(f"  Using __globals__ approach")
++                cls = obj.__globals__[cls_path]
++            
++            cls_is_owner = (cls and hasattr(cls, name) and name in cls.__dict__)
++            print(f"  cls: {cls}")
++            print(f"  hasattr(cls, name): {hasattr(cls, name)}")
++            print(f"  name in cls.__dict__: {name in cls.__dict__}")
++            print(f"  cls_is_owner: {cls_is_owner}")
++            return cls_is_owner
++        except Exception as e:
++            print(f"  Exception: {type(e).__name__}: {e}")
++            return False
++    return False
++
++
++if __name__ == "__main__":
++    obj = DistributedTrainerReplicated.__init__
++    
++    # Test with the decorated __init__
++    result = simulate_skip_member(obj, '__init__')
++    print(f"\nResult: cls_is_owner = {result}")
++    
++    # Also test with a regular method
++    class TestClass:
++        def regular_method(self):
++            """A regular method."""
++            pass
++    
++    print("\n" + "="*60)
++    obj2 = TestClass.regular_method
++    result2 = simulate_skip_member(obj2, 'regular_method')
++    print(f"\nResult for regular method: cls_is_owner = {result2}")
+diff --git a/test_decorated_init4.py b/test_decorated_init4.py
+new file mode 100644
+index 000000000..c82c12eea
+--- /dev/null
++++ b/test_decorated_init4.py
+@@ -0,0 +1,54 @@
++"""Test to understand the __globals__ behavior with decorated methods."""
++import functools
++
++
++def my_decorator(func):
++    """A decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++class TestClass:
++    """A test class."""
++    
++    @my_decorator
++    def __init__(self):
++        """Init docstring."""
++        pass
++    
++    @my_decorator
++    def regular_method(self):
++        """Regular method docstring."""
++        pass
++
++
++# Test the behavior
++init_method = TestClass.__init__
++regular_method = TestClass.regular_method
++
++print("=== __init__ method ===")
++print(f"Type: {type(init_method)}")
++print(f"__globals__: {init_method.__globals__}")
++print(f"'TestClass' in __globals__: {'TestClass' in init_method.__globals__}")
++print(f"__qualname__: {init_method.__qualname__}")
++
++print("\n=== regular_method ===")
++print(f"Type: {type(regular_method)}")
++print(f"__globals__: {regular_method.__globals__}")
++print(f"'TestClass' in __globals__: {'TestClass' in regular_method.__globals__}")
++print(f"__qualname__: {regular_method.__qualname__}")
++
++# Now let's check what happens when we access the method from an instance
++instance = TestClass()
++print("\n=== Accessing from instance ===")
++print(f"instance.__init__ type: {type(instance.__init__)}")
++print(f"instance.__init__ __globals__: {instance.__init__.__globals__}")
++print(f"'TestClass' in instance.__init__.__globals__: {'TestClass' in instance.__init__.__globals__}")
++print(f"instance.__init__ __qualname__: {instance.__init__.__qualname__}")
++
++print(f"\ninstance.regular_method type: {type(instance.regular_method)}")
++print(f"instance.regular_method __globals__: {instance.regular_method.__globals__}")
++print(f"'TestClass' in instance.regular_method.__globals__: {'TestClass' in instance.regular_method.__globals__}")
++print(f"instance.regular_method __qualname__: {instance.regular_method.__qualname__}")
+diff --git a/test_decorated_init5.py b/test_decorated_init5.py
+new file mode 100644
+index 000000000..2fa1bcdd3
+--- /dev/null
++++ b/test_decorated_init5.py
+@@ -0,0 +1,45 @@
++"""Test to understand the __globals__ behavior with non-wraps decorators."""
++
++
++def bad_decorator(func):
++    """A decorator that does NOT use functools.wraps."""
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++class TestClass:
++    """A test class."""
++    
++    @bad_decorator
++    def __init__(self):
++        """Init docstring."""
++        pass
++    
++    @bad_decorator
++    def regular_method(self):
++        """Regular method docstring."""
++        pass
++
++
++# Test the behavior
++init_method = TestClass.__init__
++regular_method = TestClass.regular_method
++
++print("=== __init__ method (bad decorator) ===")
++print(f"Type: {type(init_method)}")
++print(f"Has __globals__: {hasattr(init_method, '__globals__')}")
++if hasattr(init_method, '__globals__'):
++    print(f"__globals__: {init_method.__globals__}")
++    print(f"'TestClass' in __globals__: {'TestClass' in init_method.__globals__}")
++print(f"__qualname__: {getattr(init_method, '__qualname__', 'N/A')}")
++print(f"__doc__: {getattr(init_method, '__doc__', 'N/A')}")
++
++print("\n=== regular_method (bad decorator) ===")
++print(f"Type: {type(regular_method)}")
++print(f"Has __globals__: {hasattr(regular_method, '__globals__')}")
++if hasattr(regular_method, '__globals__'):
++    print(f"__globals__: {regular_method.__globals__}")
++    print(f"'TestClass' in __globals__: {'TestClass' in regular_method.__globals__}")
++print(f"__qualname__: {getattr(regular_method, '__qualname__', 'N/A')}")
++print(f"__doc__: {getattr(regular_method, '__doc__', 'N/A')}")
+diff --git a/test_decorated_init6.py b/test_decorated_init6.py
+new file mode 100644
+index 000000000..0cf1b18b2
+--- /dev/null
++++ b/test_decorated_init6.py
+@@ -0,0 +1,97 @@
++"""Test to reproduce the actual issue."""
++import functools
++
++
++def decorator_with_wraps(func):
++    """A decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++def decorator_without_wraps(func):
++    """A decorator that does NOT use functools.wraps."""
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++class TestClass:
++    """A test class."""
++    
++    @decorator_with_wraps
++    def method_with_wraps(self):
++        """Method docstring with wraps."""
++        pass
++    
++    @decorator_without_wraps
++    def method_without_wraps(self):
++        """Method docstring without wraps."""
++        pass
++
++
++# Test the behavior
++method_with_wraps = TestClass.method_with_wraps
++method_without_wraps = TestClass.method_without_wraps
++
++print("=== method_with_wraps ===")
++print(f"__qualname__: {method_with_wraps.__qualname__}")
++print(f"__doc__: {method_with_wraps.__doc__}")
++qualname = method_with_wraps.__qualname__
++cls_path, _, _ = qualname.rpartition('.')
++print(f"cls_path: {cls_path}")
++print(f"'TestClass' in __globals__: {'TestClass' in method_with_wraps.__globals__}")
++
++print("\n=== method_without_wraps ===")
++print(f"__qualname__: {method_without_wraps.__qualname__}")
++print(f"__doc__: {method_without_wraps.__doc__}")
++qualname = method_without_wraps.__qualname__
++cls_path, _, _ = qualname.rpartition('.')
++print(f"cls_path: {cls_path}")
++print(f"'TestClass' in __globals__: {'TestClass' in method_without_wraps.__globals__}")
++
++# Now simulate what _skip_member does
++print("\n=== Simulating _skip_member for method_with_wraps ===")
++obj = method_with_wraps
++qualname = getattr(obj, '__qualname__', '')
++cls_path, _, _ = qualname.rpartition('.')
++if cls_path:
++    try:
++        if '.' in cls_path:
++            import importlib
++            import functools as ft
++            mod = importlib.import_module(obj.__module__)
++            mod_path = cls_path.split('.')
++            cls = ft.reduce(getattr, mod_path, mod)
++            print(f"Using importlib approach: cls = {cls}")
++        else:
++            print(f"Using __globals__ approach")
++            cls = obj.__globals__[cls_path]
++            print(f"cls = {cls}")
++        cls_is_owner = (cls and hasattr(cls, 'method_with_wraps') and 'method_with_wraps' in cls.__dict__)
++        print(f"cls_is_owner: {cls_is_owner}")
++    except Exception as e:
++        print(f"Exception: {type(e).__name__}: {e}")
++
++print("\n=== Simulating _skip_member for method_without_wraps ===")
++obj = method_without_wraps
++qualname = getattr(obj, '__qualname__', '')
++cls_path, _, _ = qualname.rpartition('.')
++if cls_path:
++    try:
++        if '.' in cls_path:
++            import importlib
++            import functools as ft
++            mod = importlib.import_module(obj.__module__)
++            mod_path = cls_path.split('.')
++            cls = ft.reduce(getattr, mod_path, mod)
++            print(f"Using importlib approach: cls = {cls}")
++        else:
++            print(f"Using __globals__ approach")
++            cls = obj.__globals__[cls_path]
++            print(f"cls = {cls}")
++        cls_is_owner = (cls and hasattr(cls, 'method_without_wraps') and 'method_without_wraps' in cls.__dict__)
++        print(f"cls_is_owner: {cls_is_owner}")
++    except Exception as e:
++        print(f"Exception: {type(e).__name__}: {e}")
+diff --git a/test_decorated_init7.py b/test_decorated_init7.py
+new file mode 100644
+index 000000000..7a11b527e
+--- /dev/null
++++ b/test_decorated_init7.py
+@@ -0,0 +1,70 @@
++"""Test to check if __globals__ can point to wrong module."""
++import functools
++
++
++def decorator_with_wraps(func):
++    """A decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++# Define decorator in a different scope
++def outer_function():
++    def decorator_with_wraps_inner(func):
++        """A decorator that uses functools.wraps."""
++        @functools.wraps(func)
++        def wrapper(*args, **kwargs):
++            return func(*args, **kwargs)
++        return wrapper
++    
++    class TestClass:
++        """A test class."""
++        
++        @decorator_with_wraps_inner
++        def method_with_wraps(self):
++            """Method docstring with wraps."""
++            pass
++    
++    return TestClass
++
++
++TestClass = outer_function()
++
++# Test the behavior
++method_with_wraps = TestClass.method_with_wraps
++
++print("=== method_with_wraps ===")
++print(f"__qualname__: {method_with_wraps.__qualname__}")
++print(f"__doc__: {method_with_wraps.__doc__}")
++print(f"__module__: {method_with_wraps.__module__}")
++qualname = method_with_wraps.__qualname__
++cls_path, _, _ = qualname.rpartition('.')
++print(f"cls_path: {cls_path}")
++print(f"'TestClass' in __globals__: {'TestClass' in method_with_wraps.__globals__}")
++print(f"__globals__ keys (first 10): {list(method_with_wraps.__globals__.keys())[:10]}")
++
++# Now simulate what _skip_member does
++print("\n=== Simulating _skip_member for method_with_wraps ===")
++obj = method_with_wraps
++qualname = getattr(obj, '__qualname__', '')
++cls_path, _, _ = qualname.rpartition('.')
++if cls_path:
++    try:
++        if '.' in cls_path:
++            import importlib
++            import functools as ft
++            mod = importlib.import_module(obj.__module__)
++            mod_path = cls_path.split('.')
++            cls = ft.reduce(getattr, mod_path, mod)
++            print(f"Using importlib approach: cls = {cls}")
++        else:
++            print(f"Using __globals__ approach")
++            print(f"Looking for '{cls_path}' in __globals__")
++            cls = obj.__globals__[cls_path]
++            print(f"cls = {cls}")
++        cls_is_owner = (cls and hasattr(cls, 'method_with_wraps') and 'method_with_wraps' in cls.__dict__)
++        print(f"cls_is_owner: {cls_is_owner}")
++    except Exception as e:
++        print(f"Exception: {type(e).__name__}: {e}")
+diff --git a/test_decorated_init_final.py b/test_decorated_init_final.py
+new file mode 100644
+index 000000000..1fe6dd90c
+--- /dev/null
++++ b/test_decorated_init_final.py
+@@ -0,0 +1,99 @@
++"""Final test to verify the fix for decorated __init__ issue."""
++import sys
++sys.path.insert(0, '/testbed')
++
++from sphinx.ext.napoleon import _skip_member
++from sphinx.config import Config
++
++
++class MockApp:
++    def __init__(self):
++        self.config = Config()
++        self.config.napoleon_include_init_with_doc = True
++        self.config.napoleon_include_private_with_doc = False
++        self.config.napoleon_include_special_with_doc = False
++
++
++def test_decorated_init_from_different_module():
++    """Test that decorated __init__ from a different module is recognized."""
++    # Import the test class that uses a decorator from a different module
++    from test_class_module import TestClass
++    
++    # Get the decorated __init__ method
++    obj = TestClass.__init__
++    
++    # Verify the method is decorated
++    assert obj.__doc__ == "Init docstring.", f"Expected docstring, got: {obj.__doc__}"
++    
++    # Verify the __globals__ doesn't contain the class (this is the bug)
++    assert 'TestClass' not in obj.__globals__, "TestClass should not be in __globals__"
++    
++    # Test _skip_member
++    app = MockApp()
++    result = _skip_member(app, 'class', '__init__', obj, True, None)
++    
++    # With napoleon_include_init_with_doc = True, __init__ should not be skipped
++    assert result is False, f"Expected False (don't skip), got: {result}"
++    
++    print("✓ Test passed: Decorated __init__ from different module is recognized")
++
++
++def test_regular_init():
++    """Test that regular __init__ still works."""
++    class RegularClass:
++        def __init__(self):
++            """Regular init docstring."""
++            pass
++    
++    obj = RegularClass.__init__
++    app = MockApp()
++    result = _skip_member(app, 'class', '__init__', obj, True, None)
++    
++    assert result is False, f"Expected False (don't skip), got: {result}"
++    
++    print("✓ Test passed: Regular __init__ still works")
++
++
++def test_nested_class():
++    """Test that nested classes work."""
++    def outer_function():
++        class NestedClass:
++            def __init__(self):
++                """Nested init docstring."""
++                pass
++        return NestedClass
++    
++    NestedClass = outer_function()
++    obj = NestedClass.__init__
++    app = MockApp()
++    result = _skip_member(app, 'class', '__init__', obj, True, None)
++    
++    # This should work now with the fix
++    assert result is False, f"Expected False (don't skip), got: {result}"
++    
++    print("✓ Test passed: Nested class __init__ works")
++
++
++def test_private_method():
++    """Test that private methods are still skipped by default."""
++    class TestClass:
++        def _private_method(self):
++            """Private method docstring."""
++            pass
++    
++    obj = TestClass._private_method
++    app = MockApp()
++    result = _skip_member(app, 'class', '_private_method', obj, True, None)
++    
++    # With napoleon_include_private_with_doc = False, private methods should be skipped
++    assert result is None, f"Expected None (skip), got: {result}"
++    
++    print("✓ Test passed: Private methods are still skipped by default")
++
++
++if __name__ == "__main__":
++    test_decorated_init_from_different_module()
++    test_regular_init()
++    test_nested_class()
++    test_private_method()
++    print("\n✅ All tests passed!")
+diff --git a/test_fix.py b/test_fix.py
+new file mode 100644
+index 000000000..3c08dea4a
+--- /dev/null
++++ b/test_fix.py
+@@ -0,0 +1,90 @@
++"""Test the fix for decorated __init__ issue."""
++import functools
++
++
++def decorator_with_wraps(func):
++    """A decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++# Test case 1: Simple class
++class SimpleClass:
++    """A simple test class."""
++    
++    @decorator_with_wraps
++    def __init__(self):
++        """Init docstring."""
++        pass
++
++
++# Test case 2: Class in nested function
++def outer_function():
++    def decorator_with_wraps_inner(func):
++        """A decorator that uses functools.wraps."""
++        @functools.wraps(func)
++        def wrapper(*args, **kwargs):
++            return func(*args, **kwargs)
++        return wrapper
++    
++    class NestedClass:
++        """A nested test class."""
++        
++        @decorator_with_wraps_inner
++        def __init__(self):
++            """Init docstring."""
++            pass
++    
++    return NestedClass
++
++
++NestedClass = outer_function()
++
++
++def test_skip_member_fix(obj, name):
++    """Test the fix for _skip_member function."""
++    what = 'class'
++    qualname = getattr(obj, '__qualname__', '')
++    cls_path, _, _ = qualname.rpartition('.')
++    
++    print(f"\nTesting {name}")
++    print(f"  qualname: {qualname}")
++    print(f"  cls_path: {cls_path}")
++    
++    if cls_path:
++        try:
++            # OLD APPROACH (buggy)
++            print(f"  OLD approach: trying obj.__globals__['{cls_path}']")
++            try:
++                cls_old = obj.__globals__[cls_path]
++                print(f"    OLD: Success! cls = {cls_old}")
++            except (KeyError, AttributeError) as e:
++                print(f"    OLD: Failed! {type(e).__name__}: {e}")
++                cls_old = None
++            
++            # NEW APPROACH (fixed)
++            print(f"  NEW approach: using importlib")
++            import importlib
++            import functools as ft
++            mod = importlib.import_module(obj.__module__)
++            mod_path = cls_path.split('.')
++            cls_new = ft.reduce(getattr, mod_path, mod)
++            print(f"    NEW: Success! cls = {cls_new}")
++            
++            # Check if both approaches give the same result
++            if cls_old == cls_new:
++                print(f"    Both approaches give the same result!")
++            else:
++                print(f"    WARNING: Different results!")
++                print(f"      OLD: {cls_old}")
++                print(f"      NEW: {cls_new}")
++                
++        except Exception as e:
++            print(f"  Exception: {type(e).__name__}: {e}")
++
++
++# Test both cases
++test_skip_member_fix(SimpleClass.__init__, "SimpleClass.__init__")
++test_skip_member_fix(NestedClass.__init__, "NestedClass.__init__")
+diff --git a/test_globals_issue.py b/test_globals_issue.py
+new file mode 100644
+index 000000000..7cb4f8104
+--- /dev/null
++++ b/test_globals_issue.py
+@@ -0,0 +1,50 @@
++"""Test to find when __globals__ doesn't contain the class."""
++import functools
++
++
++def decorator_with_wraps(func):
++    """A decorator that uses functools.wraps."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++
++class TestClass:
++    """A test class."""
++    
++    @decorator_with_wraps
++    def __init__(self):
++        """Init docstring."""
++        pass
++
++
++# Get the method
++init_method = TestClass.__init__
++
++print(f"init_method: {init_method}")
++print(f"init_method.__globals__: {init_method.__globals__}")
++print(f"'TestClass' in init_method.__globals__: {'TestClass' in init_method.__globals__}")
++
++# Now let's check what happens when we access the method from a different module
++import sys
++import importlib
++
++# Create a new module
++spec = importlib.util.spec_from_loader('test_module', loader=None)
++test_module = importlib.util.module_from_spec(spec)
++sys.modules['test_module'] = test_module
++
++# Add TestClass to the new module
++test_module.TestClass = TestClass
++
++# Now get the method from the new module
++init_method_from_module = test_module.TestClass.__init__
++
++print(f"\ninit_method_from_module: {init_method_from_module}")
++print(f"init_method_from_module.__globals__: {init_method_from_module.__globals__}")
++print(f"'TestClass' in init_method_from_module.__globals__: {'TestClass' in init_method_from_module.__globals__}")
++
++# Check if they're the same
++print(f"\nAre they the same? {init_method is init_method_from_module}")
++print(f"Same __globals__? {init_method.__globals__ is init_method_from_module.__globals__}")
+diff --git a/test_napoleon_fix.py b/test_napoleon_fix.py
+new file mode 100644
+index 000000000..e26e193bf
+--- /dev/null
++++ b/test_napoleon_fix.py
+@@ -0,0 +1,85 @@
++"""Test that the napoleon fix works correctly."""
++import sys
++sys.path.insert(0, '/testbed')
++
++from sphinx.ext.napoleon import _skip_member
++from sphinx.application import Sphinx
++from sphinx.config import Config
++
++# Create a mock app
++class MockApp:
++    def __init__(self):
++        self.config = Config()
++        self.config.napoleon_include_init_with_doc = True
++        self.config.napoleon_include_private_with_doc = False
++        self.config.napoleon_include_special_with_doc = False
++
++# Test case 1: Simple class with decorated __init__
++print("Test case 1: Simple class with decorated __init__")
++from test_class_module import TestClass
++
++obj = TestClass.__init__
++what = 'class'
++name = '__init__'
++skip = True
++
++app = MockApp()
++result = _skip_member(app, what, name, obj, skip, None)
++print(f"  Result: {result}")
++print(f"  Expected: False (should not skip)")
++print(f"  Test {'PASSED' if result is False else 'FAILED'}")
++
++# Test case 2: Class with undecorated __init__
++print("\nTest case 2: Class with undecorated __init__")
++class SimpleClass:
++    def __init__(self):
++        """Init docstring."""
++        pass
++
++obj = SimpleClass.__init__
++result = _skip_member(app, what, name, obj, skip, None)
++print(f"  Result: {result}")
++print(f"  Expected: False (should not skip)")
++print(f"  Test {'PASSED' if result is False else 'FAILED'}")
++
++# Test case 3: Class with decorated regular method
++print("\nTest case 3: Class with decorated regular method")
++from test_class_module import TestClass
++
++obj = TestClass.__init__
++name = 'method_with_wraps'
++# Add a method to the class
++import functools
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class TestClass2:
++    @my_decorator
++    def method_with_wraps(self):
++        """Method docstring."""
++        pass
++
++obj = TestClass2.method_with_wraps
++result = _skip_member(app, what, 'method_with_wraps', obj, skip, None)
++print(f"  Result: {result}")
++print(f"  Expected: None (default behavior)")
++print(f"  Test {'PASSED' if result is None else 'FAILED'}")
++
++# Test case 4: Private method (should be skipped by default)
++print("\nTest case 4: Private method (should be skipped by default)")
++class TestClass3:
++    def _private_method(self):
++        """Private method docstring."""
++        pass
++
++obj = TestClass3._private_method
++result = _skip_member(app, what, '_private_method', obj, skip, None)
++print(f"  Result: {result}")
++print(f"  Expected: None (default behavior, should skip)")
++print(f"  Test {'PASSED' if result is None else 'FAILED'}")
++
++print("\nAll tests completed!")
+diff --git a/test_original_issue.py b/test_original_issue.py
+new file mode 100644
+index 000000000..f60c69d79
+--- /dev/null
++++ b/test_original_issue.py
+@@ -0,0 +1,37 @@
++"""Test the original issue from the PR description."""
++import sys
++sys.path.insert(0, '/testbed')
++
++from sphinx.ext.napoleon import _skip_member
++from sphinx.config import Config
++
++
++class MockApp:
++    def __init__(self):
++        self.config = Config()
++        self.config.napoleon_include_init_with_doc = True
++        self.config.napoleon_include_private_with_doc = False
++        self.config.napoleon_include_special_with_doc = False
++
++
++# Test the original issue: decorated __init__ with decorator from different module
++print("Testing original issue: decorated __init__ with decorator from different module")
++from test_class_module import TestClass
++
++obj = TestClass.__init__
++app = MockApp()
++
++print(f"obj: {obj}")
++print(f"obj.__qualname__: {obj.__qualname__}")
++print(f"obj.__module__: {obj.__module__}")
++print(f"obj.__doc__: {obj.__doc__}")
++print(f"'TestClass' in obj.__globals__: {'TestClass' in obj.__globals__}")
++
++result = _skip_member(app, 'class', '__init__', obj, True, None)
++print(f"\n_result: {result}")
++print(f"Expected: False (should not skip because napoleon_include_init_with_doc is True)")
++
++if result is False:
++    print("✅ TEST PASSED: Decorated __init__ is now recognized!")
++else:
++    print(f"❌ TEST FAILED: Expected False, got {result}")

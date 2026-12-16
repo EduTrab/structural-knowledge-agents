@@ -1,0 +1,139 @@
+diff --git a/debug_identity.py b/debug_identity.py
+new file mode 100644
+index 000000000..75dbbdeff
+--- /dev/null
++++ b/debug_identity.py
+@@ -0,0 +1,9 @@
++from sympy import *
++import inspect
++
++n = Symbol('n', integer=True, positive=True)
++i, j = symbols('i j', integer=True)
++res = Identity(n)[i, j]
++print(f"Result: {res}")
++print(f"Type of result: {type(res)}")
++print(f"Source of __getitem__: {inspect.getfile(Identity(n).__class__.__getitem__)}")
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..b65169707
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,28 @@
++from sympy import *
++from sympy import Q as Query
++
++n = Symbol('n', integer=True, positive=True)
++i, j = symbols('i j', integer=True)
++M = MatrixSymbol('M', n, n)
++
++e = None
++with assuming(Query.orthogonal(M)):
++    e = refine((M.T * M).doit())
++
++# Correct: M.T * M is an identity matrix.
++print(f"e: {e}")
++print(f"e[0, 0]: {e[0, 0]}")
++print(f"e[0, 1]: {e[0, 1]}")
++print(f"e[1, 0]: {e[1, 0]}")
++print(f"e[1, 1]: {e[1, 1]}")
++
++# Correct: The output is True True
++print(f"ask(Query.diagonal(e)): {ask(Query.diagonal(e))}")
++print(f"ask(Query.integer_elements(e)): {ask(Query.integer_elements(e))}")
++
++# Correct: The sum of the diagonal elements is n
++print(f"Sum(e[i, i], (i, 0, n-1)).doit(): {Sum(e[i, i], (i, 0, n-1)).doit()}")
++
++# Total sum of the elements is expected to be 'n' but the answer is 0!
++result = Sum(Sum(e[i, j], (i, 0, n-1)), (j, 0, n-1)).doit()
++print(f"Total sum of the elements: {result}")
+diff --git a/reproduce_issue_debug.py b/reproduce_issue_debug.py
+new file mode 100644
+index 000000000..ffdc0cf3d
+--- /dev/null
++++ b/reproduce_issue_debug.py
+@@ -0,0 +1,18 @@
++from sympy import *
++from sympy import Q as Query
++
++n = Symbol('n', integer=True, positive=True)
++i, j = symbols('i j', integer=True)
++M = MatrixSymbol('M', n, n)
++
++e = None
++with assuming(Query.orthogonal(M)):
++    e = refine((M.T * M).doit())
++
++print(f"e: {e}, type: {type(e)}")
++print(f"e[0, 0]: {e[0, 0]}")
++print(f"e[1, 1]: {e[1, 1]}")
++
++total_sum = Sum(Sum(e[i, j], (i, 0, n-1)), (j, 0, n-1))
++print(f"Total sum expression: {total_sum}")
++print(f"Total sum result: {total_sum.doit()}")
+diff --git a/reproduce_issue_debug2.py b/reproduce_issue_debug2.py
+new file mode 100644
+index 000000000..51da33c45
+--- /dev/null
++++ b/reproduce_issue_debug2.py
+@@ -0,0 +1,18 @@
++from sympy import *
++from sympy import Q as Query
++
++n = Symbol('n', integer=True, positive=True)
++i, j = symbols('i j', integer=True)
++M = MatrixSymbol('M', n, n)
++
++e = None
++with assuming(Query.orthogonal(M)):
++    e = refine((M.T * M).doit())
++
++print(f"e: {e}")
++print(f"e[0, 0]: {e[0, 0]}")
++print(f"e[i, j]: {e[i, j]}")
++
++total_sum = Sum(Sum(e[i, j], (i, 0, n-1)), (j, 0, n-1))
++print(f"Total sum expression: {total_sum}")
++print(f"Total sum result: {total_sum.doit()}")
+diff --git a/test_refine.py b/test_refine.py
+new file mode 100644
+index 000000000..80e67c822
+--- /dev/null
++++ b/test_refine.py
+@@ -0,0 +1,12 @@
++from sympy import *
++from sympy.matrices.expressions.matmul import refine_MatMul
++
++n = Symbol('n', integer=True, positive=True)
++M = MatrixSymbol('M', n, n)
++
++def test():
++    with assuming(Q.orthogonal(M)):
++        print(refine_MatMul(MatMul(M.T, M), True))
++
++if __name__ == "__main__":
++    test()
+diff --git a/test_refine_args.py b/test_refine_args.py
+new file mode 100644
+index 000000000..3667426f3
+--- /dev/null
++++ b/test_refine_args.py
+@@ -0,0 +1,18 @@
++from sympy import *
++from sympy.matrices.expressions.matmul import refine_MatMul
++
++n = Symbol('n', integer=True, positive=True)
++M = MatrixSymbol('M', n, n)
++
++def test():
++    with assuming(Q.orthogonal(M)):
++        # Case 1: refine(MatMul(M.T, M))
++        res1 = refine(MatMul(M.T, M))
++        print(f"refine(MatMul(M.T, M)): {type(res1)}, {res1}")
++
++        # Case 2: refine_MatMul(MatMul(M.T, M))
++        res2 = refine_MatMul(MatMul(M.T, M), True)
++        print(f"refine_MatMul(MatMul(M.T, M), True): {type(res2)}, {res2}")
++
++if __name__ == "__main__":
++    test()

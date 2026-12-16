@@ -1,0 +1,168 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..b00c58551 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -244,30 +244,74 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+-        world_arrays_new = []
+-        iworld_curr = -1
+-        for iworld in range(self._wcs.world_n_dim):
+-            if iworld in self._world_keep:
+-                iworld_curr += 1
+-                world_arrays_new.append(world_arrays[iworld_curr])
+-            else:
+-                world_arrays_new.append(1.)
+-
+-        world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+-        pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+-
++        
++        # If we have coupling, we need to solve for P_kept given W_kept and P_sliced.
++        # We use a linear approximation: W_kept = L_kk * P_kept + L_ks * P_sliced + V_kept.
++        
++        # Compute L and V for the underlying WCS
++        V = np.array(self._wcs.pixel_to_world_values(*(0 for _ in range(self._wcs.pixel_n_dim))))
++        L = []
++        for j in range(self._wcs.pixel_n_dim):
++            col = np.array(self._wcs.pixel_to_world_values(*(1 if i == j else 0 for i in range(self._wcs.pixel_n_dim)))) - V
++            L.append(col)
++        L = np.array(L).T
++        
++        pixel_keep = self._pixel_keep
++        world_keep = self._world_keep
++        pixel_sliced = [i for i in range(self._wcs.pixel_n_dim) if i not in pixel_keep]
++        
++        L_kk = L[np.ix_(world_keep, pixel_keep)]
++        L_ks = L[np.ix_(world_keep, pixel_sliced)]
++        V_k = V[world_keep]
++        
++        # P_sliced values from the slices
++        P_sliced = np.array([self._slices_pixel[i] for i in pixel_sliced])
++        
++        # world_arrays contains W_kept for the dimensions in world_keep.
++        # W_kept = L_kk * P_kept + L_ks * P_sliced + V_k
++        # P_kept = L_kk^-1 * (W_kept - (L_ks * P_sliced + V_k))
++        
++        W_kept = np.stack(world_arrays, axis=-1) if len(world_arrays) > 0 else np.array([])
++        if W_kept.ndim == 1:
++            W_kept = W_kept[np.newaxis, :]
++            
++        offset = L_ks @ P_sliced + V_k
++        RHS = W_kept - offset
++        
++        # Solve for P_kept
++        if L_kk.ndim == 0: # Scalar case
++            P_kept = RHS / L_kk
++        elif L_kk.shape == (1, 1):
++            P_kept = RHS / L_kk[0, 0]
++        else:
++            P_kept = np.linalg.solve(L_kk, RHS.T).T
++            
++        # P_kept is now (N, pixel_n_dim_kept).
++        # We need to return a tuple of arrays.
++        pixel_results = []
++        for i in range(self.pixel_n_dim):
++            pixel_results.append(P_kept[:, i])
++            
++        # Adjust for slice start if necessary
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+-                pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
+-
++                # This part is tricky because our linear solve already worked in original pixel space.
++                # If the dimension is kept, we need to subtract the slice start.
++                if ipixel in pixel_keep:
++                    idx = np.where(pixel_keep == ipixel)[0][0]
++                    pixel_results[idx] -= self._slices_pixel[ipixel].start
++        
+         # Detect the case of a length 0 array
+-        if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
+-            return pixel_arrays
+-        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
++        if isinstance(pixel_results, np.ndarray) and not pixel_results.shape:
++            return pixel_results
++            
++        # If only one point was provided, return arrays of shape () instead of (1,)
++        if W_kept.shape[0] == 1:
++            pixel_results = [p[0] for p in pixel_results]
++            
+         if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+-            pixel = pixel[0]
+-        return pixel
+-
++            return pixel_results[0]
++        return tuple(pixel_results)
+     @property
+     def world_axis_object_components(self):
+         return [self._wcs.world_axis_object_components[idx] for idx in self._world_keep]
+_values(*(1 if i == j else 0 for i in range(self._wcs.pixel_n_dim)))) - V
++            L.append(col)
++        L = np.array(L).T
++        
++        pixel_keep = self._pixel_keep
++        world_keep = self._world_keep
++        pixel_sliced = [i for i in range(self._wcs.pixel_n_dim) if i not in pixel_keep]
++        
++        L_kk = L[np.ix_(world_keep, pixel_keep)]
++        L_ks = L[np.ix_(world_keep, pixel_sliced)]
++        V_k = V[world_keep]
++        
++        # P_sliced values from the slices
++        P_sliced = np.array([self._slices_pixel[i] for i in pixel_sliced])
++        
++        # world_arrays contains W_kept for the dimensions in world_keep.
++        # W_kept = L_kk * P_kept + L_ks * P_sliced + V_k
++        # P_kept = L_kk^-1 * (W_kept - (L_ks * P_sliced + V_k))
++        
++        W_kept = np.stack(world_arrays, axis=-1) if len(world_arrays) > 0 else np.array([])
++        if W_kept.ndim == 1:
++            W_kept = W_kept[np.newaxis, :]
++            
++        offset = L_ks @ P_sliced + V_k
++        RHS = W_kept - offset
++        
++        # Solve for P_kept
++        if L_kk.ndim == 0: # Scalar case
++            P_kept = RHS / L_kk
++        elif L_kk.shape == (1, 1):
++            P_kept = RHS / L_kk[0, 0]
++        else:
++            P_kept = np.linalg.solve(L_kk, RHS.T).T
++            
++        # P_kept is now (N, pixel_n_dim_kept).
++        # We need to return a tuple of arrays.
++        pixel_results = []
++        for i in range(self.pixel_n_dim):
++            pixel_results.append(P_kept[:, i])
++            
++        # Adjust for slice start if necessary
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+-                pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
++                # This part is tricky because our linear solve already worked in original pixel space.
++                # If the dimension is kept, we need to subtract the slice start.
++                if ipixel in pixel_keep:
++                    idx = np.where(pixel_keep == ipixel)[0][0]
++                    pixel_results[idx] -= self._slices_pixel[ipixel].start
+ 
+         # Detect the case of a length 0 array
+-        if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
+-            return pixel_arrays
+-        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
++        if isinstance(pixel_results, np.ndarray) and not pixel_results.shape:
++            return pixel_results
++            
++        # If only one point was provided, return arrays of shape () instead of (1,)
++        if W_kept.shape[0] == 1:
++            pixel_results = [p[0] for p in pixel_results]
++            
+         if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+-            pixel = pixel[0]
+-        return pixel
++            return pixel_results[0]
++        return tuple(pixel_results)
+ 
+     @property
+     def world_axis_object_components(self):

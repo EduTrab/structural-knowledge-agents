@@ -1,0 +1,56 @@
+diff --git a/astropy/units/format/cds.py b/astropy/units/format/cds.py
+index 307e987ed..744fbc0a5 100644
+--- a/astropy/units/format/cds.py
++++ b/astropy/units/format/cds.py
+@@ -181,14 +181,13 @@ class CDS(Base):
+ 
+         def p_division_of_units(p):
+             """
+-            division_of_units : DIVISION unit_expression
+-                              | unit_expression DIVISION combined_units
++            division_of_units : combined_units DIVISION unit_expression
+             """
+-            if len(p) == 3:
+-                p[0] = p[2] ** -1
+-            else:
+-                p[0] = p[1] / p[3]
+-
++            # Use left‑associative division so a chain like ``J/m/s/kpc2`` is
++            # interpreted as ``(((J / m) / s) / kpc2)``.  The previous right‑
++            # recursive rule produced ``J / (m / (s / kpc2))`` which gave a
++            # positive exponent to the later denominator units.
++            p[0] = p[1] / p[3]
+         def p_unit_expression(p):
+             """
+             unit_expression : unit_with_power
+@@ -295,11 +294,20 @@ class CDS(Base):
+         if not isinstance(s, str):
+             s = s.decode("ascii")
+ 
+-        # This is a short circuit for the case where the string
+-        # is just a single unit name
++        # First try a simple lookup – this covers plain unit names without any factor or division.
+         try:
+             return cls._parse_unit(s, detailed_exception=False)
+         except ValueError:
++            # Handle multiple divisions left‑associatively.
++            if "/" in s:
++                parts = [p for p in s.split("/") if p]
++                # Parse the first part (may include a prefactor).
++                result = cls._parser.parse(parts[0], lexer=cls._lexer, debug=debug)
++                for part in parts[1:]:
++                    denom = cls._parser.parse(part, lexer=cls._lexer, debug=debug)
++                    result = result / denom
++                return result
++            # Fallback to original parser for strings without division.
+             try:
+                 return cls._parser.parse(s, lexer=cls._lexer, debug=debug)
+             except ValueError as e:
+@@ -307,7 +315,6 @@ class CDS(Base):
+                     raise ValueError(str(e))
+                 else:
+                     raise ValueError("Syntax error")
+-
+     @staticmethod
+     def _get_unit_name(unit):
+         return unit.get_format_name("cds")

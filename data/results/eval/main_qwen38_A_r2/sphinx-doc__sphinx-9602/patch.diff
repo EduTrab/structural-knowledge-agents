@@ -1,0 +1,56 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..b81edc812 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -15,7 +15,7 @@ import sys
+ import typing
+ import warnings
+ from inspect import Parameter
+-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Type, cast
++from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Type, cast
+ 
+ from docutils import nodes
+ from docutils.nodes import Element, Node
+@@ -109,6 +109,10 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
++    # literal values (e.g. inside ``Literal[...]``) are not cross-referenceable
++    # objects, so they must not be turned into ``pending_xref`` nodes.
++    literal_values: Set[str] = set()
++
+     def unparse(node: ast.AST) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+             return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
+@@ -122,8 +126,9 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Constant):  # type: ignore
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
+-            else:
+-                return [nodes.Text(node.value)]
++            elif node.value is not None:
++                literal_values.add(str(node.value))
++            return [nodes.Text(str(node.value))]
+         elif isinstance(node, ast.Expr):
+             return unparse(node.value)
+         elif isinstance(node, ast.Index):
+@@ -167,7 +172,9 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 if isinstance(node, ast.Ellipsis):
+                     return [addnodes.desc_sig_punctuation('', "...")]
+                 elif isinstance(node, ast.NameConstant):
+-                    return [nodes.Text(node.value)]
++                    if node.value is not None:
++                        literal_values.add(str(node.value))
++                    return [nodes.Text(str(node.value))]
+ 
+             raise SyntaxError  # unsupported syntax
+ 
+@@ -180,6 +187,8 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         result = unparse(tree)
+         for i, node in enumerate(result):
+             if isinstance(node, nodes.Text) and node.strip():
++                if str(node) in literal_values:
++                    continue
+                 result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:

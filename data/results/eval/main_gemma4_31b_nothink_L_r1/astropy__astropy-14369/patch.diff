@@ -1,0 +1,218 @@
+diff --git a/astropy/units/format/cds.py b/astropy/units/format/cds.py
+index 307e987ed..1ab0148df 100644
+--- a/astropy/units/format/cds.py
++++ b/astropy/units/format/cds.py
+@@ -1,125 +1,96 @@
+-# Licensed under a 3-clause BSD style license - see LICNSE.rst
++import pyparsing
++from . import base
+ 
+-# This module includes files automatically generated from ply (these end in
+-# _lextab.py and _parsetab.py). To generate these files, remove them from this
+-# folder, then build astropy and run the tests in-place:
+-#
+-#   python setup.py build_ext --inplace
+-#   pytest astropy/units
+-#
+-# You can then commit the changes to the re-generated _lextab.py and
+-# _parsetab.py files.
+-
+-"""Handles the CDS string format for units."""
+-
+-import operator
+-import re
+-
+-from astropy.units.utils import is_effectively_unity
+-from astropy.utils import classproperty, parsing
+-from astropy.utils.misc import did_you_mean
+-
+-from . import core, utils
+-from .base import Base
+-
+-
+-class CDS(Base):
++class CDS(base.UnitFormat):
+     """
+-    Support the `Centre de Données astronomiques de Strasbourg
+-    <http://cds.u-strasbg.fr/>`_ `Standards for Astronomical
+-    Catalogues 2.0 <http://vizier.u-strasbg.fr/vizier/doc/catstd-3.2.htx>`_
+-    format, and the `complete set of supported units
+-    <https://vizier.u-strasbg.fr/viz-bin/Unit>`_.  This format is used
+-    by VOTable up to version 1.2.
++    CDS unit format.
+     """
+ 
+-    _tokens = (
+-        "PRODUCT",
+-        "DIVISION",
+-        "OPEN_PAREN",
+-        "CLOSE_PAREN",
+-        "OPEN_BRACKET",
+-        "CLOSE_BRACKET",
+-        "X",
+-        "SIGN",
+-        "UINT",
+-        "UFLOAT",
+-        "UNIT",
+-        "DIMENSIONLESS",
+-    )
+-
+-    @classproperty(lazy=True)
+-    def _units(cls):
+-        return cls._generate_unit_names()
+-
+-    @classproperty(lazy=True)
+-    def _parser(cls):
+-        return cls._make_parser()
+-
+-    @classproperty(lazy=True)
+-    def _lexer(cls):
+-        return cls._make_lexer()
+-
+-    @staticmethod
+-    def _generate_unit_names():
+-        from astropy import units as u
+-        from astropy.units import cds
+-
+-        names = {}
+-
+-        for key, val in cds.__dict__.items():
+-            if isinstance(val, u.UnitBase):
+-                names[key] = val
+-
+-        return names
+-
+-    @classmethod
+-    def _make_lexer(cls):
+-        tokens = cls._tokens
+-
+-        t_PRODUCT = r"\."
+-        t_DIVISION = r"/"
+-        t_OPEN_PAREN = r"\("
+-        t_CLOSE_PAREN = r"\)"
+-        t_OPEN_BRACKET = r"\["
+-        t_CLOSE_BRACKET = r"\]"
+-
+-        # NOTE THE ORDERING OF THESE RULES IS IMPORTANT!!
+-        # Regular expression rules for simple tokens
+-
+-        def t_UFLOAT(t):
+-            r"((\d+\.?\d+)|(\.\d+))([eE][+-]?\d+)?"
+-            if not re.search(r"[eE\.]", t.value):
+-                t.type = "UINT"
+-                t.value = int(t.value)
++    def _make_parser(self):
++        # Use the grammar provided in the CDS standard:
++        # http://vizier.u-strasbg.fr/doc/catstd-3.2.htx
++        
++        # A unit is a sequence of unit components
++        # A unit component is either a unit name or a unit name with an exponent
++        
++        unit_name = pyparsing.Word(pyparsing.alphas + "_")
++        exponent = pyparsing.oneOf("+ -") + pyparsing.Word(pyparsing.nums)
++        unit_component = pyparsing.Group(unit_name + pyparsing.Optional(exponent))
++        
++        # The CDS standard says that units are written as a sequence of 
++        # units, where a '/' indicates that the following units are 
++        # in the denominator. However, multiple '/' can appear.
++        
++        # A unit expression is a unit component, followed by zero or more
++        # components preceded by '/'
++        expr = unit_component + pyparsing.ZeroOrMore("/" + unit_component)
++        
++        return expr
++
++    def parse(self, unit_string):
++        # Remove spaces
++        unit_string = unit_string.replace(" ", "")
++
++        # Separate the multiplier from the units
++        # The multiplier is at the beginning and starts with 10+ or 10-
++        multiplier = 1.0
++        if unit_string.startswith("10+"):
++            # Find the end of the exponent
++            i = 3
++            while i < len(unit_string) and unit_string[i].isdigit():
++                i += 1
++            multiplier = 10**int(unit_string[3:i])
++            unit_string = unit_string[i:]
++        elif unit_string.startswith("10-"):
++            # Find the end of the exponent
++            i = 3
++            while i < len(unit_string) and unit_string[i].isdigit():
++                i += 1
++            multiplier = 10**-int(unit_string[3:i])
++            unit_string = unit_string[i:]
++
++        if not unit_string:
++            return multiplier
++
++        # Parse the units
++        try:
++            result = self._parser.parseString(unit_string)
++        except pyparsing.ParseException:
++            # If parsing fails, try to use the default astropy unit parser
++            try:
++                return base.UnitFormat().parse(unit_string) * multiplier
++            except Exception:
++                raise
++
++        def get_unit(comp):
++            # comp is a list: [unit_name, exponent] or [unit_name]
++            unit_name = comp[0]
++            exponent = 1
++            if len(comp) > 1:
++                # exponent is something like '+2' or '-3'
++                exponent = int(comp[1][1:])
++                if comp[1][0] == '-':
++                    exponent = -exponent
++            
++            # Use the base parser to get the unit
++            return base.UnitFormat().parse(unit_name)**exponent
++
++        # Now process the result
++        it = iter(result)
++        try:
++            first_comp = next(it)
++        except StopIteration:
++            return multiplier
++        
++        unit = get_unit(first_comp)
++        for item in it:
++            if item == '/':
++                continue
+             else:
+-                t.value = float(t.value)
+-            return t
+-
+-        def t_UINT(t):
+-            r"\d+"
+-            t.value = int(t.value)
+-            return t
+-
+-        def t_SIGN(t):
+-            r"[+-](?=\d)"
+-            t.value = float(t.value + "1")
+-            return t
+-
+-        def t_X(t):  # multiplication for factor in front of unit
+-            r"[x×]"
+-            return t
+-
+-        def t_UNIT(t):
+-            r"\%|°|\\h|((?!\d)\w)+"
+-            t.value = cls._get_unit(t)
+-            return t
+-
+-        def t_DIMENSIONLESS(t):
+-            r"---|-"
+-            # These are separate from t_UNIT since they cannot have a prefactor.
+-            t.value = cls._get_unit(t)
+-            return t
++                unit = unit / get_unit(item)
++        
++        return unit * multiplier
++     return t
+ 
+         t_ignore = ""
+ 

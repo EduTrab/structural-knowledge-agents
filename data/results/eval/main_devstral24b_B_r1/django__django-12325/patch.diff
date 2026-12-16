@@ -1,0 +1,32 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 8ea6c05ef9..73a995e1e8 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -204,7 +204,9 @@ class ModelBase(type):
+             for field in base._meta.local_fields:
+                 if isinstance(field, OneToOneField):
+                     related = resolve_relation(new_class, field.remote_field.model)
+-                    parent_links[make_model_tuple(related)] = field
++                    if make_model_tuple(related) not in parent_links:
++                        parent_links[make_model_tuple(related)] = []
++                    parent_links[make_model_tuple(related)].append(field)
+ 
+         # Track fields inherited from base models.
+         inherited_attributes = set()
+@@ -237,7 +239,15 @@ class ModelBase(type):
+                 base = base._meta.concrete_model
+                 base_key = make_model_tuple(base)
+                 if base_key in parent_links:
+-                    field = parent_links[base_key]
++                    # Prefer the field with parent_link=True if one exists
++                    candidate_fields = parent_links[base_key]
++                    field = None
++                    for candidate in candidate_fields:
++                        if candidate.remote_field.parent_link:
++                            field = candidate
++                            break
++                    if field is None:
++                        field = candidate_fields[0]
+                 elif not is_proxy:
+                     attr_name = '%s_ptr' % base._meta.model_name
+                     field = OneToOneField(

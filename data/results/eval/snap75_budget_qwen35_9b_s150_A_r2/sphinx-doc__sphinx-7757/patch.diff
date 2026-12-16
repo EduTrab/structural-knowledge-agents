@@ -1,0 +1,150 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..96b64e296 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -521,16 +521,42 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     params = []
+ 
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        num_posonly = len(args.posonlyargs)
++        num_args = len(args.args)
++        num_defaults = len(args.defaults)
++        
++        # Calculate which defaults belong to posonlyargs
++        # The last num_defaults parameters get defaults
++        # The last num_args parameters are args
++        # The first (num_defaults - num_args) parameters are posonlyargs
++        num_posonly_defaults = max(0, num_defaults - num_args)
++        
++        for i, arg in enumerate(args.posonlyargs):
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
++            # Defaults for posonlyargs are the first num_posonly_defaults defaults
++            # They are assigned in reverse order (last posonlyarg gets first default)
++            if i < num_posonly - num_posonly_defaults:
++                default = Parameter.empty
++            else:
++                default = ast_unparse(args.defaults[num_defaults - num_posonly_defaults + i - num_posonly])
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
+-
++                                    annotation=annotation, default=default))
++
++    # Defaults are for the last num_defaults parameters
++    # The last num_args parameters are args
++    # So the last min(num_defaults, num_args) args get defaults
++    num_args_defaults = min(num_defaults, num_args)
++    num_posonly_defaults = max(0, num_defaults - num_args)
++    
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
+-        else:
++        if i < num_args - num_args_defaults:
++            # This arg doesn't get a default
+             default = Parameter.empty
++        else:
++            # This arg gets a default
++            # The defaults for args are the last num_args_defaults defaults
++            default_index = num_defaults - num_args_defaults + i
++            default = ast_unparse(args.defaults[default_index])
+ 
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+         params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+@@ -732,3 +758,9 @@ def getdoc(obj: Any, attrgetter: Callable = safe_getattr,
+                         break
+ 
+     return doc
++ not None:
++                    doc = inspect.getdoc(meth)
++                    if doc:
++                        break
++
++    return doc
+diff --git a/test_debug5.py b/test_debug5.py
+new file mode 100644
+index 000000000..478652a07
+--- /dev/null
++++ b/test_debug5.py
+@@ -0,0 +1,46 @@
++import ast
++from sphinx.util.inspect import ast_unparse, Parameter
++
++# Test case from the failing test
++signature = ('(a=0, b=0.0, c="str", d=b"bytes", e=..., f=True, '
++             'g=[1, 2, 3], h={"a": 1}, i={1, 2, 3}, '
++             'j=lambda x, y: None, k=None, l=object(), m=foo.bar.CONSTANT)')
++module = ast.parse('def func' + signature + ': pass')
++definition = module.body[0]
++args = definition.args
++
++print("args.posonlyargs:", [arg.arg for arg in args.posonlyargs])
++print("args.args:", [arg.arg for arg in args.args])
++print("args.defaults:", [ast.dump(d) for d in args.defaults])
++
++num_posonly = len(args.posonlyargs)
++num_args = len(args.args)
++num_defaults = len(args.defaults)
++
++print(f"num_posonly: {num_posonly}, num_args: {num_args}, num_defaults: {num_defaults}")
++
++num_posonly_defaults = max(0, num_defaults - num_args)
++print(f"num_posonly_defaults: {num_posonly_defaults}")
++
++print("\nposonlyargs:")
++for i, arg in enumerate(args.posonlyargs):
++    annotation = ast_unparse(arg.annotation) or Parameter.empty
++    if i < num_posonly - num_posonly_defaults:
++        default = Parameter.empty
++    else:
++        default = ast_unparse(args.defaults[num_defaults - num_posonly_defaults + i - num_posonly])
++    print(f"  {arg.arg}: kind=POSITIONAL_ONLY, default={default}")
++
++print("\nargs:")
++for i, arg in enumerate(args.args):
++    if num_defaults <= num_args:
++        if num_args - i <= num_defaults:
++            default = ast_unparse(args.defaults[-(num_defaults - (num_args - i))])
++        else:
++            default = Parameter.empty
++    else:
++        if i < num_defaults - num_posonly_defaults:
++            default = ast_unparse(args.defaults[num_posonly_defaults + i])
++        else:
++            default = Parameter.empty
++    print(f"  {arg.arg}: kind=POSITIONAL_OR_KEYWORD, default={default}")
+diff --git a/test_debug6.py b/test_debug6.py
+new file mode 100644
+index 000000000..25c5c4860
+--- /dev/null
++++ b/test_debug6.py
+@@ -0,0 +1,10 @@
++# Test the formula
++num_defaults = 13
++num_args = 13
++
++# For argument at index i, the default should be at:
++# defaults[num_defaults - num_args + i]
++
++for i in range(13):
++    default_index = num_defaults - num_args + i
++    print(f"  arg[{i}] gets default[{default_index}]")
+diff --git a/test_debug7.py b/test_debug7.py
+new file mode 100644
+index 000000000..46e4e2cb3
+--- /dev/null
++++ b/test_debug7.py
+@@ -0,0 +1,13 @@
++# Test the formula when num_defaults < num_args
++num_defaults = 2
++num_args = 3
++
++# For argument at index i, the default should be at:
++# defaults[num_defaults - num_args + i] if num_defaults > 0 else empty
++
++for i in range(3):
++    if num_defaults > 0:
++        default_index = num_defaults - num_args + i
++        print(f"  arg[{i}] gets default[{default_index}]")
++    else:
++        print(f"  arg[{i}] gets empty")

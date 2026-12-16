@@ -1,0 +1,46 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..3eec4d9ce 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -11,7 +11,7 @@ functions to split the data based on a preset strategy.
+ 
+ from collections.abc import Iterable
+ import warnings
+-from itertools import chain, combinations
++from itertools import chain, combinations, repeat
+ from math import ceil, floor
+ import numbers
+ from abc import ABCMeta, abstractmethod
+@@ -620,7 +620,6 @@ class StratifiedKFold(_BaseKFold):
+         super().__init__(n_splits, shuffle, random_state)
+ 
+     def _make_test_folds(self, X, y=None):
+-        rng = self.random_state
+         y = np.asarray(y)
+         type_of_target_y = type_of_target(y)
+         allowed_target_types = ('binary', 'multiclass')
+@@ -654,7 +653,7 @@ class StratifiedKFold(_BaseKFold):
+         per_cls_cvs = [
+             KFold(self.n_splits, shuffle=self.shuffle,
+                   random_state=rng).split(np.zeros(max(count, self.n_splits)))
+-            for count in y_counts]
++            for rng, count in zip(self._iter_random_states(), y_counts)]
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
+@@ -671,6 +670,15 @@ class StratifiedKFold(_BaseKFold):
+ 
+         return test_folds
+ 
++    def _iter_random_states(self):
++        """Get a generator of random states, one per class."""
++        random_state = check_random_state(self.random_state)
++        if self.shuffle:
++            while True:
++                yield random_state.randint(np.iinfo(np.int32).max)
++        else:
++            yield from repeat(None)
++
+     def _iter_test_masks(self, X, y=None, groups=None):
+         test_folds = self._make_test_folds(X, y)
+         for i in range(self.n_splits):

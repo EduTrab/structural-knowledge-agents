@@ -1,0 +1,41 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..e17d69f99 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -248,10 +248,35 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         iworld_curr = -1
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
++                # For kept world dimensions, use the provided world coordinate
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                # For dropped world dimensions, use the corresponding world coordinate
++                # from the underlying WCS.
++                # The dropped world dimension corresponds to the dropped pixel dimension.
++                # Find the dropped pixel dimension (the one that's not in _pixel_keep)
++                dropped_pixel_dims = [ipix for ipix in range(self._wcs.pixel_n_dim)
++                                      if ipix not in self._pixel_keep]
++                ipixel = dropped_pixel_dims[0]
++                # Get the sliced value for this pixel dimension
++                if isinstance(self._slices_pixel[ipixel], numbers.Integral):
++                    # Use the sliced pixel value to get the corresponding world coordinate
++                    # by calling pixel_to_world_values on the underlying WCS
++                    # We need to insert the sliced pixel value at the dropped pixel dimension
++                    # and call pixel_to_world_values on the underlying WCS
++                    pixel_arrays = [np.asanyarray(w) for w in world_arrays]
++                    # Insert the sliced pixel value at the dropped pixel dimension
++                    pixel_arrays.insert(ipixel, self._slices_pixel[ipixel])
++                    # Call pixel_to_world_values on the underlying WCS
++                    world_values = self._wcs.pixel_to_world_values(*pixel_arrays)
++                    # Extract the world coordinate for the dropped world dimension
++                    # The world_values tuple is in the order of the original world dimensions
++                    world_arrays_new.append(world_values[iworld])
++                else:
++                    world_arrays_new.append(self._slices_pixel[ipixel].start
++                                            if self._slices_pixel[ipixel].start is not None
++                                            else 1.)
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

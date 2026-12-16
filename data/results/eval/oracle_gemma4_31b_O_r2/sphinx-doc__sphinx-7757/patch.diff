@@ -1,0 +1,41 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..1c8a2728f 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,15 +520,23 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    num_posonly = len(args.posonlyargs) if hasattr(args, "posonlyargs") else 0
++    total_pos_args = num_posonly + len(args.args)
++    first_default_idx = total_pos_args - len(args.defaults)
++
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
++            default = Parameter.empty
++            if i >= first_default_idx:
++                default = ast_unparse(args.defaults[i - first_default_idx])
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=default, annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++        combined_idx = i + num_posonly
++        if combined_idx >= first_default_idx:
++            default = ast_unparse(args.defaults[combined_idx - first_default_idx])
+         else:
+             default = Parameter.empty
+ 
+@@ -555,8 +563,6 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     return_annotation = ast_unparse(definition.returns) or Parameter.empty
+ 
+     return inspect.Signature(params, return_annotation=return_annotation)
+-
+-
+ class Signature:
+     """The Signature object represents the call signature of a callable object and
+     its return annotation.

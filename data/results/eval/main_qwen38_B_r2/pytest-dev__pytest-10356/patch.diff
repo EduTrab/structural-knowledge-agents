@@ -1,0 +1,61 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..11d647ae1 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -355,12 +355,38 @@ class MarkDecorator:
+         return self.with_args(*args, **kwargs)
+ 
+ 
+-def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
+-    mark_list = getattr(obj, "pytestmark", [])
+-    if not isinstance(mark_list, list):
+-        mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++def get_unpacked_marks(obj: object, *, consider_mro: bool = True) -> List[Mark]:
++    """Obtain the unpacked marks that are stored on an object.
++
++    If the object is a class, consider marks of its base classes as well.
++    This is analogous to the attribute inheritance of regular class
++    attributes but with a different order (if the same mark is applied in
++    multiple base classes, the mark of the most specific class is used).
++
++    :param obj: The object to get marks from.
++    :param consider_mro: Whether to consider the MRO of the object.
++    """
++    if not consider_mro or not isinstance(obj, type):
++        mark_list = getattr(obj, "pytestmark", [])
++        if not isinstance(mark_list, list):
++            mark_list = [mark_list]
++        return list(normalize_mark_list(mark_list))
++
++    # We need to do this MRO thing because markers are inherited, and we need to
++    # take into account bases in MRO order.
++    # (https://github.com/pytest-dev/pytest/issues/30498)
++    marks: List[Mark] = []
++    for base in obj.__mro__:
++        mark_list = base.__dict__.get("pytestmark", [])
++        if not isinstance(mark_list, list):
++            mark_list = [mark_list]
++        for mark in normalize_mark_list(mark_list):
++            # Skip duplicate marks; since the MRO is iterated from the most
++            # derived class downwards, the first occurrence (the one from the
++            # most specific class) is kept.
++            if mark not in marks:
++                marks.append(mark)
++    return marks
+ 
+ 
+ def normalize_mark_list(
+@@ -388,7 +414,10 @@ def store_mark(obj, mark: Mark) -> None:
+     assert isinstance(mark, Mark), mark
+     # Always reassign name to avoid updating pytestmark in a reference that
+     # was only borrowed.
+-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
++    # Only consider the marks that are stored directly on the object (not the
++    # ones inherited from base classes), as those will be picked up separately
++    # via the MRO in ``get_unpacked_marks``.
++    obj.pytestmark = [*get_unpacked_marks(obj, consider_mro=False), mark]
+ 
+ 
+ # Typing for builtin pytest marks. This is cheating; it gives builtin marks

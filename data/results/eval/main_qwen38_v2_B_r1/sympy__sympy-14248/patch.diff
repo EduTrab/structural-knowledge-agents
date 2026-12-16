@@ -1,0 +1,124 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..a7c162b1b 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,9 +1477,29 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
++        from sympy.matrices import MatMul
+         terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
+-        return tex
++        parts = []
++        for term in terms:
++            # A term with a negative leading coefficient, e.g. (-1)*A*B,
++            # should print with a leading minus instead of "-1".
++            if (isinstance(term, MatMul) and term.args and
++                    term.args[0].is_negative):
++                coeff, other = term.args[0], term.args[1:]
++                if coeff is S.NegativeOne:
++                    pos = other[0] if len(other) == 1 else MatMul(*other)
++                else:
++                    pos = MatMul(-coeff, *other)
++                parts.append(("-", self._print(pos)))
++            else:
++                parts.append(("+", self._print(term)))
++        tex = []
++        for i, (sign, t) in enumerate(parts):
++            if i == 0:
++                tex.append(t if sign == "+" else "-" + t)
++            else:
++                tex.append((" - " if sign == "-" else " + ") + t)
++        return "".join(tex)
+ 
+     def _print_MatMul(self, expr):
+         from sympy import Add, MatAdd, HadamardProduct
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c61..c3dfb626f 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -819,7 +819,45 @@ def _print_BlockMatrix(self, B):
+         return self._print(B.blocks)
+ 
+     def _print_MatAdd(self, expr):
+-        return self._print_seq(expr.args, None, None, ' + ')
++        from sympy.matrices import MatMul
++        terms = list(expr.args)
++        pforms = []
++
++        def pretty_negative(pform, index):
++            """Prepend a minus sign to a pretty form. """
++            if index == 0:
++                if pform.height() > 1:
++                    pform_neg = '- '
++                else:
++                    pform_neg = '-'
++            else:
++                pform_neg = ' - '
++            if (pform.binding > prettyForm.NEG
++                or pform.binding == prettyForm.ADD):
++                p = stringPict(*pform.parens())
++            else:
++                p = pform
++            p = stringPict.next(pform_neg, p)
++            # Lower the binding to NEG, even if it was higher. Otherwise, it
++            # will print as a + ( - (b)), instead of a - (b).
++            return prettyForm(binding=prettyForm.NEG, *p)
++
++        for i, term in enumerate(terms):
++            # A term with a negative leading coefficient, e.g. (-1)*A*B,
++            # should print with a leading minus instead of "(-1)*".
++            if (isinstance(term, MatMul) and term.args and
++                    term.args[0].is_negative):
++                coeff, other = term.args[0], term.args[1:]
++                if coeff is S.NegativeOne:
++                    pos = other[0] if len(other) == 1 else MatMul(*other)
++                else:
++                    pos = MatMul(-coeff, *other)
++                pform = self._print(pos)
++                pforms.append(pretty_negative(pform, i))
++            else:
++                pforms.append(self._print(term))
++
++        return prettyForm.__add__(*pforms)
+ 
+     def _print_MatMul(self, expr):
+         args = list(expr.args)
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..28a1e52d3 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -312,8 +312,30 @@ def _print_HadamardProduct(self, expr):
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        from sympy.matrices import MatMul
++        terms = list(expr.args)
++        l = []
++        PREC = precedence(expr)
++        for term in terms:
++            t = self.parenthesize(term, PREC)
++            # A term with a negative leading coefficient, e.g. (-1)*A*B,
++            # should print with a leading minus instead of "(-1)*".
++            if (isinstance(term, MatMul) and term.args and
++                    term.args[0].is_negative):
++                pos = term.args[1:]
++                if len(pos) == 1:
++                    pos_t = self.parenthesize(pos[0], PREC)
++                else:
++                    pos_t = self.parenthesize(MatMul(*pos), PREC)
++                l.extend(['-', pos_t])
++            elif t.startswith('-'):
++                l.extend(['-', t[1:]])
++            else:
++                l.extend(['+', t])
++        sign = l.pop(0)
++        if sign == '+':
++            sign = ""
++        return sign + ' '.join(l)
+ 
+     def _print_NaN(self, expr):
+         return 'nan'

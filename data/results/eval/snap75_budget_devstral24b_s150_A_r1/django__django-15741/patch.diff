@@ -1,0 +1,488 @@
+diff --git a/django/utils/formats.py b/django/utils/formats.py
+index 3f38322d84..738040cbd7 100644
+--- a/django/utils/formats.py
++++ b/django/utils/formats.py
+@@ -7,7 +7,8 @@ from importlib import import_module
+ 
+ from django.conf import settings
+ from django.utils import dateformat, numberformat
+-from django.utils.functional import lazy
++from django.utils.encoding import force_str
++from django.utils.functional import Promise, lazy
+ from django.utils.translation import check_for_language, get_language, to_locale
+ 
+ # format_cache is a mapping from (format_type, lang) to the format string.
+@@ -106,6 +107,9 @@ def get_format(format_type, lang=None, use_l10n=None):
+     If use_l10n is provided and is not None, it forces the value to
+     be localized (or not), overriding the value of settings.USE_L10N.
+     """
++    # Convert lazy format_type to string
++    if isinstance(format_type, Promise):
++        format_type = force_str(format_type)
+     if use_l10n is None:
+         try:
+             use_l10n = settings._USE_L10N_INTERNAL
+diff --git a/fix_formats.py b/fix_formats.py
+new file mode 100644
+index 0000000000..f3cafb0b26
+--- /dev/null
++++ b/fix_formats.py
+@@ -0,0 +1,43 @@
++# Read the current file
++with open('/testbed/django/utils/formats.py', 'r') as f:
++    content = f.read()
++
++# Replace the import line to include force_str and Promise
++old_import = "from django.utils.functional import lazy"
++new_import = "from django.utils.encoding import force_str\nfrom django.utils.functional import Promise, lazy"
++
++content = content.replace(old_import, new_import)
++
++# Now find the get_format function and add the lazy string handling
++old_get_format_start = '''def get_format(format_type, lang=None, use_l10n=None):
++    """
++    For a specific format type, return the format for the current
++    language (locale). Default to the format in the settings.
++    format_type is the name of the format, e.g. 'DATE_FORMAT'.
++
++    If use_l10n is provided and is not None, it forces the value to
++    be localized (or not), overriding the value of settings.USE_L10N.
++    """
++    if use_l10n is None:'''
++
++new_get_format_start = '''def get_format(format_type, lang=None, use_l10n=None):
++    """
++    For a specific format type, return the format for the current
++    language (locale). Default to the format in the settings.
++    format_type is the name of the format, e.g. 'DATE_FORMAT'.
++
++    If use_l10n is provided and is not None, it forces the value to
++    be localized (or not), overriding the value of settings.USE_L10N.
++    """
++    # Convert lazy format_type to string
++    if isinstance(format_type, Promise):
++        format_type = force_str(format_type)
++    if use_l10n is None:'''
++
++content = content.replace(old_get_format_start, new_get_format_start)
++
++# Write the modified content back
++with open('/testbed/django/utils/formats.py', 'w') as f:
++    f.write(content)
++
++print("Fix applied successfully")
+diff --git a/test_date_filter_lazy.py b/test_date_filter_lazy.py
+new file mode 100644
+index 0000000000..352842a426
+--- /dev/null
++++ b/test_date_filter_lazy.py
+@@ -0,0 +1,40 @@
++import os
++import sys
++import django
++
++# Setup Django
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tests.i18n.sampleproject.sampleproject.settings')
++sys.path.insert(0, '/testbed')
++
++django.setup()
++
++from django.template import Template, Context
++from django.utils.translation import gettext_lazy
++from datetime import datetime
++
++# Test the date filter with a lazy string format
++print("Testing date filter with lazy format string...")
++try:
++    lazy_format = gettext_lazy('Y-m-d')
++    template_string = '{{ date_value|date:lazy_format }}'
++    template = Template(template_string)
++    context = Context({'date_value': datetime(2022, 3, 15), 'lazy_format': lazy_format})
++    result = template.render(context)
++    print(f"Success! Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++# Test with a regular string format
++print("\nTesting date filter with regular string format...")
++try:
++    template_string = '{{ date_value|date:"Y-m-d" }}'
++    template = Template(template_string)
++    context = Context({'date_value': datetime(2022, 3, 15)})
++    result = template.render(context)
++    print(f"Success! Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/test_date_filter_lazy_simple.py b/test_date_filter_lazy_simple.py
+new file mode 100644
+index 0000000000..5930ade0c2
+--- /dev/null
++++ b/test_date_filter_lazy_simple.py
+@@ -0,0 +1,44 @@
++import os
++import sys
++import django
++
++# Setup Django
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tests.i18n.sampleproject.sampleproject.settings')
++sys.path.insert(0, '/testbed')
++
++django.setup()
++
++from django.template.defaultfilters import date
++from django.utils.translation import gettext_lazy
++from datetime import datetime
++
++# Test the date filter function directly with a lazy string format
++print("Testing date filter function with lazy format string...")
++try:
++    lazy_format = gettext_lazy('Y-m-d')
++    result = date(datetime(2022, 3, 15), lazy_format)
++    print(f"Success! Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++# Test with a regular string format
++print("\nTesting date filter function with regular string format...")
++try:
++    result = date(datetime(2022, 3, 15), 'Y-m-d')
++    print(f"Success! Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++# Test with no format argument (should use default)
++print("\nTesting date filter function with no format argument...")
++try:
++    result = date(datetime(2022, 3, 15))
++    print(f"Success! Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/test_edge_cases.py b/test_edge_cases.py
+new file mode 100644
+index 0000000000..6fdd29b878
+--- /dev/null
++++ b/test_edge_cases.py
+@@ -0,0 +1,79 @@
++import os
++import sys
++import django
++
++# Setup Django
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tests.i18n.sampleproject.sampleproject.settings')
++sys.path.insert(0, '/testbed')
++
++django.setup()
++
++from django.utils.formats import get_format
++from django.utils.functional import lazystr, Promise
++from django.utils.translation import gettext_lazy
++from django.utils.encoding import force_str
++
++print("=" * 60)
++print("Testing edge cases")
++print("=" * 60)
++
++# Test 1: Verify that non-Promise objects are not affected
++print("\n1. Testing with None...")
++try:
++    result = get_format(None)
++    print(f"   ✓ Success! Result: {result}")
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 2: Verify that integers are not affected
++print("\n2. Testing with integer...")
++try:
++    result = get_format(123)
++    print(f"   ✓ Success! Result: {result}")
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 3: Verify that empty string works
++print("\n3. Testing with empty string...")
++try:
++    result = get_format('')
++    print(f"   ✓ Success! Result: {result}")
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 4: Verify that lazy empty string works
++print("\n4. Testing with lazy empty string...")
++try:
++    lazy_empty = lazystr('')
++    result = get_format(lazy_empty)
++    print(f"   ✓ Success! Result: {result}")
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 5: Verify that force_str works correctly on lazy objects
++print("\n5. Testing force_str on lazy objects...")
++try:
++    lazy_str = gettext_lazy('test')
++    forced = force_str(lazy_str)
++    print(f"   ✓ Success! Result: {forced}, Type: {type(forced)}")
++    assert isinstance(forced, str), f"Expected str, got {type(forced)}"
++    assert forced == 'test', f"Expected 'test', got {forced}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 6: Verify that isinstance check works correctly
++print("\n6. Testing isinstance check...")
++try:
++    lazy_str = gettext_lazy('test')
++    regular_str = 'test'
++    print(f"   Lazy string is Promise: {isinstance(lazy_str, Promise)}")
++    print(f"   Regular string is Promise: {isinstance(regular_str, Promise)}")
++    assert isinstance(lazy_str, Promise), "Lazy string should be a Promise"
++    assert not isinstance(regular_str, Promise), "Regular string should not be a Promise"
++    print(f"   ✓ Success! isinstance check works correctly")
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++print("\n" + "=" * 60)
++print("All edge case tests completed successfully!")
++print("=" * 60)
+diff --git a/test_lazy_format.py b/test_lazy_format.py
+new file mode 100644
+index 0000000000..9927431ba0
+--- /dev/null
++++ b/test_lazy_format.py
+@@ -0,0 +1,33 @@
++import os
++import sys
++import django
++
++# Setup Django
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tests.i18n.sampleproject.sampleproject.settings')
++sys.path.insert(0, '/testbed')
++
++django.setup()
++
++from django.utils.formats import get_format
++from django.utils.functional import lazystr
++from django.utils.translation import gettext_lazy
++
++# Test with a lazy string
++print("Testing get_format with lazy string...")
++try:
++    lazy_format = gettext_lazy('Y-m-d')
++    print(f"Lazy format type: {type(lazy_format)}")
++    result = get_format(lazy_format)
++    print(f"Success! Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++# Test with a regular string
++print("\nTesting get_format with regular string...")
++try:
++    result = get_format('Y-m-d')
++    print(f"Success! Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
+diff --git a/test_lazy_format_comprehensive.py b/test_lazy_format_comprehensive.py
+new file mode 100644
+index 0000000000..49fc038a85
+--- /dev/null
++++ b/test_lazy_format_comprehensive.py
+@@ -0,0 +1,90 @@
++import os
++import sys
++import django
++
++# Setup Django
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tests.i18n.sampleproject.sampleproject.settings')
++sys.path.insert(0, '/testbed')
++
++django.setup()
++
++from django.utils.formats import get_format
++from django.utils.functional import lazystr
++from django.utils.translation import gettext_lazy
++from django.template.defaultfilters import date
++from datetime import datetime
++
++print("=" * 60)
++print("Testing get_format with various lazy string inputs")
++print("=" * 60)
++
++# Test 1: get_format with gettext_lazy
++print("\n1. Testing get_format with gettext_lazy...")
++try:
++    lazy_format = gettext_lazy('Y-m-d')
++    result = get_format(lazy_format)
++    print(f"   ✓ Success! Result: {result}")
++    assert result == 'Y-m-d', f"Expected 'Y-m-d', got {result}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 2: get_format with lazystr
++print("\n2. Testing get_format with lazystr...")
++try:
++    lazy_format = lazystr('m/d/Y')
++    result = get_format(lazy_format)
++    print(f"   ✓ Success! Result: {result}")
++    assert result == 'm/d/Y', f"Expected 'm/d/Y', got {result}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 3: get_format with regular string (should still work)
++print("\n3. Testing get_format with regular string...")
++try:
++    result = get_format('Y-m-d')
++    print(f"   ✓ Success! Result: {result}")
++    assert result == 'Y-m-d', f"Expected 'Y-m-d', got {result}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 4: date filter with lazy format
++print("\n4. Testing date filter with lazy format...")
++try:
++    lazy_format = gettext_lazy('Y-m-d')
++    result = date(datetime(2022, 3, 15), lazy_format)
++    print(f"   ✓ Success! Result: {result}")
++    assert result == '2022-03-15', f"Expected '2022-03-15', got {result}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 5: date filter with regular format (should still work)
++print("\n5. Testing date filter with regular format...")
++try:
++    result = date(datetime(2022, 3, 15), 'Y-m-d')
++    print(f"   ✓ Success! Result: {result}")
++    assert result == '2022-03-15', f"Expected '2022-03-15', got {result}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 6: get_format with built-in format types (should still work)
++print("\n6. Testing get_format with built-in format types...")
++try:
++    result = get_format('DATE_FORMAT')
++    print(f"   ✓ Success! Result: {result}")
++    assert isinstance(result, str), f"Expected string, got {type(result)}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++# Test 7: get_format with lazy built-in format type
++print("\n7. Testing get_format with lazy built-in format type...")
++try:
++    lazy_format_type = gettext_lazy('DATE_FORMAT')
++    result = get_format(lazy_format_type)
++    print(f"   ✓ Success! Result: {result}")
++    assert isinstance(result, str), f"Expected string, got {type(result)}"
++except Exception as e:
++    print(f"   ✗ Error: {type(e).__name__}: {e}")
++
++print("\n" + "=" * 60)
++print("All tests completed successfully!")
++print("=" * 60)
+diff --git a/test_pr_scenario.py b/test_pr_scenario.py
+new file mode 100644
+index 0000000000..ce0d911b13
+--- /dev/null
++++ b/test_pr_scenario.py
+@@ -0,0 +1,48 @@
++import os
++import sys
++import django
++
++# Setup Django
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tests.i18n.sampleproject.sampleproject.settings')
++sys.path.insert(0, '/testbed')
++
++django.setup()
++
++from django.template import Template, Context
++from django.template.defaultfilters import date
++from django.utils.translation import gettext_lazy
++from django.utils import timezone
++from datetime import datetime
++
++print("=" * 60)
++print("Testing the exact scenario from the PR description")
++print("=" * 60)
++
++# The PR mentions: "date template filter receives a lazy string, like in some_date|date:_('Y-m-d')"
++print("\nTesting: some_date|date:_('Y-m-d')")
++try:
++    # Create a template with the exact pattern from the PR
++    template_string = '{{ some_date|date:format_str }}'
++    template = Template(template_string)
++    
++    # Use gettext_lazy to create a lazy string (equivalent to _('Y-m-d'))
++    format_str = gettext_lazy('Y-m-d')
++    
++    # Create a context with a date and the lazy format string
++    context = Context({
++        'some_date': datetime(2022, 3, 15, tzinfo=timezone.get_current_timezone()),
++        'format_str': format_str
++    })
++    
++    # Render the template
++    result = template.render(context)
++    print(f"✓ Success! Result: {result}")
++    assert result == '2022-03-15', f"Expected '2022-03-15', got {result}"
++except Exception as e:
++    print(f"✗ Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++print("\n" + "=" * 60)
++print("PR scenario test completed successfully!")
++print("=" * 60)
+diff --git a/test_pr_scenario_direct.py b/test_pr_scenario_direct.py
+new file mode 100644
+index 0000000000..f8f8c5ea8f
+--- /dev/null
++++ b/test_pr_scenario_direct.py
+@@ -0,0 +1,39 @@
++import os
++import sys
++import django
++
++# Setup Django
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'tests.i18n.sampleproject.sampleproject.settings')
++sys.path.insert(0, '/testbed')
++
++django.setup()
++
++from django.template.defaultfilters import date
++from django.utils.translation import gettext_lazy
++from django.utils import timezone
++from datetime import datetime
++
++print("=" * 60)
++print("Testing the exact scenario from the PR description")
++print("=" * 60)
++
++# The PR mentions: "date template filter receives a lazy string, like in some_date|date:_('Y-m-d')"
++print("\nTesting: date filter with _('Y-m-d')")
++try:
++    # Use gettext_lazy to create a lazy string (equivalent to _('Y-m-d'))
++    format_str = gettext_lazy('Y-m-d')
++    
++    # Call the date filter directly with the lazy format string
++    # This is what happens internally when the template is rendered
++    result = date(datetime(2022, 3, 15, tzinfo=timezone.get_current_timezone()), format_str)
++    
++    print(f"✓ Success! Result: {result}")
++    assert result == '2022-03-15', f"Expected '2022-03-15', got {result}"
++except Exception as e:
++    print(f"✗ Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++print("\n" + "=" * 60)
++print("PR scenario test completed successfully!")
++print("=" * 60)

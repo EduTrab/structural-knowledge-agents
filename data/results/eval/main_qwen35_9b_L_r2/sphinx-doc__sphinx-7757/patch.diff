@@ -1,0 +1,30 @@
+        return '(%s) -> %s' % (', '.join(args), annotation)
+
+
+def signature_from_str(signature: str) -> inspect.Signature:
+    """Create a Signature object from string."""
+    module = ast.parse('def func' + signature + ': pass')
+    definition = cast(ast.FunctionDef, module.body[0])  # type: ignore
+
+    # parameters
+    args = definition.args
+    params = []
+
+    if hasattr(args, "posonlyargs"):
+        for i, arg in enumerate(args.posonlyargs):  # type: ignore
+            annotation = ast_unparse(arg.annotation) or Parameter.empty
+            # Calculate default for positional-only arguments
+            default_index = len(args.defaults) - len(args.posonlyargs) - len(args.args) + i
+            if default_index >= 0 and default_index < len(args.defaults):
+                default = ast_unparse(args.defaults[default_index])
+            else:
+                default = Parameter.empty
+            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+                                    annotation=annotation, default=default))
+
+    for i, arg in enumerate(args.args):
+        if len(args.args) - i <= len(args.defaults):
+            default = ast_unparse(args.defaults[-len(args.args) + i])
+        else:
+            default = Parameter.empty
+

@@ -1,0 +1,48 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..2705c6e6e 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -1,5 +1,6 @@
+ import collections.abc
+ import inspect
++import itertools
+ import warnings
+ from typing import Any
+ from typing import Callable
+@@ -357,12 +358,36 @@ class MarkDecorator:
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+     """Obtain the unpacked marks that are stored on an object."""
++    if isinstance(obj, type):
++        return get_marks_from_class_mro(obj)
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]
+     return normalize_mark_list(mark_list)
+ 
+ 
++def get_marks_from_class_mro(cls: type) -> Iterable[Mark]:
++    """Get marks from a class's MRO."""
++    from_ = getattr(cls, "__mro__", None)
++    if from_ is None:
++        return []
++    return itertools.chain.from_iterable(
++        normalize_mark_list(_get_mark_list(base.__dict__)) for base in from_
++    )
++
++
++def _get_mark_list(clsdict: Mapping[str, object]) -> List[object]:
++    """Get the pytestmark attribute from a class's dict, or [] if absent.
++
++    Handles both the case where pytestmark is a list of marks and the case
++    where it is a single mark.
++    """
++    mark_list = clsdict.get("pytestmark", [])
++    if not isinstance(mark_list, list):
++        mark_list = [mark_list]
++    return mark_list
++
++
+ def normalize_mark_list(
+     mark_list: Iterable[Union[Mark, MarkDecorator]]
+ ) -> Iterable[Mark]:

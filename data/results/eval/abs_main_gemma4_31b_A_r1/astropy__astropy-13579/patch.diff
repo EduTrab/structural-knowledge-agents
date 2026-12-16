@@ -1,0 +1,79 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..796765534 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -242,6 +242,24 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+         return world_arrays
+ 
++
++    @lazyproperty
++    def _dropped_world_values(self):
++        pixel_values = []
++        for ipix in range(self._wcs.pixel_n_dim):
++            if ipix in self._pixel_keep:
++                pixel_values.append(0.0)
++            else:
++                pixel_values.append(float(self._slices_pixel[ipix]))
++        
++        all_world_values = self._wcs.pixel_to_world_values(*pixel_values)
++        
++        dropped_world_values = {}
++        for iworld in range(self._wcs.world_n_dim):
++            if iworld not in self._world_keep:
++                dropped_world_values[iworld] = all_world_values[iworld]
++        
++        return dropped_world_values
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+@@ -251,7 +269,7 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(self._dropped_world_values[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+rrays_new))
+-
++        
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+                 pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
+-
++        
+         # Detect the case of a length 0 array
+         if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
+             return pixel_arrays
+@@ -267,28 +285,7 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+             pixel = pixel[0]
+         return pixel
+-
+-    @property
+-    def world_axis_object_components(self):
+-        return [self._wcs.world_axis_object_components[idx] for idx in self._world_keep]
+-
+-    @property
+-    def world_axis_object_classes(self):
+-        keys_keep = [item[0] for item in self.world_axis_object_components]
+-        return dict([item for item in self._wcs.world_axis_object_classes.items() if item[0] in keys_keep])
+-
+-    @property
+-    def array_shape(self):
+-        if self._wcs.array_shape:
+-            return np.broadcast_to(0, self._wcs.array_shape)[tuple(self._slices_array)].shape
+-
+-    @property
+-    def pixel_shape(self):
+-        if self.array_shape:
+-            return tuple(self.array_shape[::-1])
+-
+-    @property
+-    def pixel_bounds(self):
++f pixel_bounds(self):
+         if self._wcs.pixel_bounds is None:
+             return
+ 

@@ -1,0 +1,110 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..f18c74845 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -355,17 +355,52 @@ class MarkDecorator:
+         return self.with_args(*args, **kwargs)
+ 
+ 
+-def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
+-    mark_list = getattr(obj, "pytestmark", [])
+-    if not isinstance(mark_list, list):
+-        mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++def get_unpacked_marks(
++    obj: object,
++    *,
++    consider_mro: bool,
++) -> List[Mark]:
++    """Obtain the unpacked marks that are stored on an object.
++
++    If consider_mro is passed as True, then we also include marks from the
++    entire MRO.
++    """
++    use_mro = consider_mro and isinstance(obj, type)
++    if use_mro:
++        # Type ignore is correct: getattr is not available on `type`
++        mro = obj.__mro__  # type: ignore[attr-defined]
++    else:
++        mro = [obj]
++
++    mark_list = []
++    for base in mro:
++        try:
++            attr = getattr(base, "pytestmark")
++        except AttributeError:
++            pass
++        else:
++            if not isinstance(attr, list):
++                attr = [attr]
++
++            mark_list.extend(normalize_mark_list(attr))
++
++    if use_mro:
++        # Deduplicate marks by name, keeping the first occurrence in MRO order
++        # (so a subclass's own mark takes priority over a base class's mark).
++        seen = set()
++        result = []
++        for mark in mark_list:
++            if mark.name not in seen:
++                seen.add(mark.name)
++                result.append(mark)
++        return result
++
++    return mark_list
+ 
+ 
+ def normalize_mark_list(
+     mark_list: Iterable[Union[Mark, MarkDecorator]]
+-) -> Iterable[Mark]:
++) -> List[Mark]:
+     """
+     Normalize an iterable of Mark or MarkDecorator objects into a list of marks
+     by retrieving the `mark` attribute on MarkDecorator instances.
+@@ -373,11 +408,13 @@ def normalize_mark_list(
+     :param mark_list: marks to normalize
+     :returns: A new list of the extracted Mark objects
+     """
++    result = []
+     for mark in mark_list:
+         mark_obj = getattr(mark, "mark", mark)
+         if not isinstance(mark_obj, Mark):
+             raise TypeError(f"got {repr(mark_obj)} instead of Mark")
+-        yield mark_obj
++        result.append(mark_obj)
++    return result
+ 
+ 
+ def store_mark(obj, mark: Mark) -> None:
+@@ -388,7 +425,7 @@ def store_mark(obj, mark: Mark) -> None:
+     assert isinstance(mark, Mark), mark
+     # Always reassign name to avoid updating pytestmark in a reference that
+     # was only borrowed.
+-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
++    obj.pytestmark = [*get_unpacked_marks(obj, consider_mro=False), mark]
+ 
+ 
+ # Typing for builtin pytest marks. This is cheating; it gives builtin marks
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 3db877506..c924bfcf1 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -311,7 +311,7 @@ class PyobjMixin(nodes.Node):
+             # XXX evil hack
+             # used to avoid Function marker duplication
+             if self._ALLOW_MARKERS:
+-                self.own_markers.extend(get_unpacked_marks(self.obj))
++                self.own_markers.extend(get_unpacked_marks(self.obj, consider_mro=True))
+                 # This assumes that `obj` is called before there is a chance
+                 # to add custom keys to `self.keywords`, so no fear of overriding.
+                 self.keywords.update((mark.name, mark) for mark in self.own_markers)
+@@ -1714,7 +1714,7 @@ class Function(PyobjMixin, nodes.Item):
+         # Note: when FunctionDefinition is introduced, we should change ``originalname``
+         # to a readonly property that returns FunctionDefinition.name.
+ 
+-        self.own_markers.extend(get_unpacked_marks(self.obj))
++        self.own_markers.extend(get_unpacked_marks(self.obj, consider_mro=True))
+         if callspec:
+             self.callspec = callspec
+             self.own_markers.extend(callspec.marks)

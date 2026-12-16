@@ -1,0 +1,41 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..7868ac064 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -244,6 +244,27 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
++
++        # If any world dimensions have been dropped, we need to fill them in
++        # with the world values corresponding to the pixel positions that were
++        # sliced out. We cannot simply use a fixed value (e.g. 0) because the
++        # value of a dropped world dimension may depend on the pixel position
++        # of other dropped dimensions through a coupled (non-diagonal)
++        # transformation, so using an arbitrary value would give incorrect
++        # results for the kept dimensions.
++        if len(self._world_keep) != self._wcs.world_n_dim:
++            pixel_positions = []
++            for ipix in range(self._wcs.pixel_n_dim):
++                if isinstance(self._slices_pixel[ipix], numbers.Integral):
++                    pixel_positions.append(self._slices_pixel[ipix])
++                else:
++                    pixel_positions.append(0.)
++            world_dropped = self._wcs.pixel_to_world_values(*pixel_positions)
++            if isinstance(world_dropped, np.ndarray):
++                world_dropped = (world_dropped,)
++        else:
++            world_dropped = None
++
+         world_arrays_new = []
+         iworld_curr = -1
+         for iworld in range(self._wcs.world_n_dim):
+@@ -251,7 +272,7 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(world_dropped[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

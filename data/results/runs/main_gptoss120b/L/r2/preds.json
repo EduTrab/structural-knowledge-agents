@@ -1,0 +1,152 @@
+{
+  "sympy__sympy-14248": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-14248",
+    "model_patch": ""
+  },
+  "django__django-12325": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-12325",
+    "model_patch": "diff --git a/django/db/models/base.py b/django/db/models/base.py\nindex 8ea6c05ef9..a87c7de543 100644\n--- a/django/db/models/base.py\n+++ b/django/db/models/base.py\n@@ -200,11 +200,14 @@ class ModelBase(type):\n             # Skip concrete parent classes.\n             if base != new_class and not base._meta.abstract:\n                 continue\n-            # Locate OneToOneField instances.\n+            # Locate OneToOneField instances and prefer those with parent_link=True.\n             for field in base._meta.local_fields:\n                 if isinstance(field, OneToOneField):\n                     related = resolve_relation(new_class, field.remote_field.model)\n-                    parent_links[make_model_tuple(related)] = field\n+                    key = make_model_tuple(related)\n+                    # Override only if this field is a parent link.\n+                    if key not in parent_links or getattr(field.remote_field, 'parent_link', False):\n+                        parent_links[key] = field\n \n         # Track fields inherited from base models.\n         inherited_attributes = set()\ndiff --git a/django/db/models/options.py b/django/db/models/options.py\nindex a375f6ba1d..4081bffff4 100644\n--- a/django/db/models/options.py\n+++ b/django/db/models/options.py\n@@ -240,9 +240,26 @@ class Options:\n \n         if self.pk is None:\n             if self.parents:\n-                # Promote the first parent link in lieu of adding yet another\n-                # field.\n-                field = next(iter(self.parents.values()))\n+                # Promote the parent link field. The original implementation\n+                # simply promoted the *first* entry in ``self.parents``.  When a\n+                # model has multiple ``OneToOneField`` relations to the same\n+                # parent (e.g. an explicit ``origin`` field and the generated\n+                # ``*_ptr`` field for multi-table inheritance), the order of\n+                # ``self.parents`` depends on the order the fields are defined.\n+                # This caused Django to sometimes promote a non-parent_link\n+                # field and raise ``ImproperlyConfigured: Add parent_link=True``.\n+                #\n+                # To make the behaviour deterministic we explicitly look for\n+                # the field whose ``remote_field`` has ``parent_link=True``.\n+                # If none is found we fall back to the historic behaviour.\n+                field = None\n+                for candidate in self.parents.values():\n+                    if getattr(candidate.remote_field, 'parent_link', False):\n+                        field = candidate\n+                        break\n+                if field is None:\n+                    # No explicit parent link -- keep the previous semantics.\n+                    field = next(iter(self.parents.values()))\n                 # Look for a local field with the same name as the\n                 # first parent link. If a local field has already been\n                 # created, use it instead of promoting the parent\n"
+  },
+  "django__django-13212": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-13212",
+    "model_patch": ""
+  },
+  "sympy__sympy-12489": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-12489",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-8548": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-8548",
+    "model_patch": ""
+  },
+  "pytest-dev__pytest-10356": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "pytest-dev__pytest-10356",
+    "model_patch": ""
+  },
+  "pytest-dev__pytest-5787": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "pytest-dev__pytest-5787",
+    "model_patch": ""
+  },
+  "astropy__astropy-13579": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "astropy__astropy-13579",
+    "model_patch": "diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py\nindex d7605b078..9da1f11bd 100644\n--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py\n+++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py\n@@ -251,7 +251,14 @@ class SlicedLowLevelWCS(BaseWCSWrapper):\n                 iworld_curr += 1\n                 world_arrays_new.append(world_arrays[iworld_curr])\n             else:\n-                world_arrays_new.append(1.)\n+                # Use the reference world coordinate (CRVAL) if available; otherwise 0.\n+                try:\n+                    ref_val = self._wcs.wcs.crval[iworld]\n+                except Exception:\n+                    # ``self._wcs`` may not have a ``wcs`` attribute (e.g. a pure\n+                    # low\u2011level implementation).  ``0.`` is a safe generic fallback.\n+                    ref_val = 0.\n+                world_arrays_new.append(ref_val)\n \n         world_arrays_new = np.broadcast_arrays(*world_arrays_new)\n         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))\n"
+  },
+  "django__django-13658": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-13658",
+    "model_patch": "diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py\nindex 1ba093e51f..ac4c57f671 100755\n--- a/django/core/management/__init__.py\n+++ b/django/core/management/__init__.py\n@@ -344,7 +344,17 @@ class ManagementUtility:\n         # Preprocess options to extract --settings and --pythonpath.\n         # These options could affect the commands that are available, so they\n         # must be processed early.\n-        parser = CommandParser(usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)\n+        # Use the program name derived from the provided `argv` (self.prog_name)\n+        # instead of the default `sys.argv[0]`. This ensures that the `%(prog)s`\n+        # placeholder in usage strings reflects the actual command invoked, which\n+        # is crucial in environments where `sys.argv[0]` may be `None` or\n+        # otherwise incorrect.\n+        parser = CommandParser(\n+            prog=self.prog_name,\n+            usage=\"%(prog)s subcommand [options] [args]\",\n+            add_help=False,\n+            allow_abbrev=False,\n+        )\n         parser.add_argument('--settings')\n         parser.add_argument('--pythonpath')\n         parser.add_argument('args', nargs='*')  # catch-all\n"
+  },
+  "astropy__astropy-14369": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "astropy__astropy-14369",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-11510": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-11510",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-23314": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-23314",
+    "model_patch": "diff --git a/lib/mpl_toolkits/mplot3d/axes3d.py b/lib/mpl_toolkits/mplot3d/axes3d.py\nindex 9db44b7994..74ec359c22 100755\n--- a/lib/mpl_toolkits/mplot3d/axes3d.py\n+++ b/lib/mpl_toolkits/mplot3d/axes3d.py\n@@ -388,6 +388,8 @@ class Axes3D(Axes):\n     @martist.allow_rasterization\n     def draw(self, renderer):\n         self._unstale_viewLim()\n+        if not self.get_visible():\n+            return\n \n         # draw the background patch\n         self.patch.draw(renderer)\n"
+  },
+  "sympy__sympy-12419": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-12419",
+    "model_patch": ""
+  },
+  "django__django-14155": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-14155",
+    "model_patch": ""
+  },
+  "sympy__sympy-13877": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-13877",
+    "model_patch": "--- a/sympy/core/exprtools.py\n+++ b/sympy/core/exprtools.py\n@@\n-            # get a common negative (if there) which gcd_terms does not remove\n-            if all(a.as_coeff_Mul()[0] < 0 for a in list_args):\n-                cont = -cont\n-                list_args = [-a for a in list_args]\n+            # get a common negative (if there) which gcd_terms does not remove\n+            # The original code used a generator expression ``all(a.as_coeff_Mul()[0] < 0 for a in list_args)``.\n+            # When any coefficient is NaN this comparison raises ``TypeError``. We treat a NaN\n+            # coefficient as *not* negative and safely perform the check inside a helper that\n+            # catches exceptions.\n+            def _coeff_is_negative(expr):\n+                coeff = expr.as_coeff_Mul()[0]\n+                try:\n+                    return coeff < 0\n+                except Exception:\n+                    return False\n+\n+            if all(_coeff_is_negative(a) for a in list_args):\n+                cont = -cont\n+                list_args = [-a for a in list_args]\n"
+  },
+  "matplotlib__matplotlib-24627": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-24627",
+    "model_patch": "diff --git a/lib/matplotlib/axes/_base.py b/lib/matplotlib/axes/_base.py\nindex 90b0bf117e..cbf53addd5 100644\n--- a/lib/matplotlib/axes/_base.py\n+++ b/lib/matplotlib/axes/_base.py\n@@ -1308,6 +1308,23 @@ class _AxesBase(martist.Artist):\n         self._get_patches_for_fill = _process_plot_var_args(self, 'fill')\n \n         self._gridOn = mpl.rcParams['axes.grid']\n+        # Before discarding the old children list, make sure each Artist is\n+        # properly detached from this Axes.  The previous implementation simply\n+        # replaced ``self._children`` with a new empty list, leaving the\n+        # underlying Artist objects with a dangling reference to the old Axes\n+        # via their ``.axes`` attribute (and ``.figure``).  This caused the\n+        # situation described in the PR: after ``Axes.cla()`` the `.axes`\n+        # attribute of a line that used to belong to the Axes was still set.\n+        #\n+        # We iterate over a *copy* of the list because ``Artist.remove`` will\n+        # mutate the original list (it calls the stored ``_remove_method`` which\n+        # removes the artist from ``self._children``).  Using ``list(self._children)``\n+        # avoids modification\u2011during\u2011iteration errors.\n+        for _child in list(self._children):\n+            try:\n+                _child.remove()\n+            except Exception:\n+                pass\n         self._children = []\n         self._mouseover_set = _OrderedSet()\n         self.child_axes = []\n        self.child_axes = []\n"
+  },
+  "sphinx-doc__sphinx-9602": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-9602",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-7757": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-7757",
+    "model_patch": ""
+  },
+  "django__django-15741": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-15741",
+    "model_patch": "diff --git a/django/utils/formats.py b/django/utils/formats.py\nindex 3f38322d84..e763f40bfd 100644\n--- a/django/utils/formats.py\n+++ b/django/utils/formats.py\n@@ -9,6 +9,7 @@ from django.conf import settings\n from django.utils import dateformat, numberformat\n from django.utils.functional import lazy\n from django.utils.translation import check_for_language, get_language, to_locale\n+from django.utils.functional import Promise\n \n # format_cache is a mapping from (format_type, lang) to the format string.\n # By using the cache, it is possible to avoid running get_format_modules\n@@ -106,6 +107,8 @@ def get_format(format_type, lang=None, use_l10n=None):\n     If use_l10n is provided and is not None, it forces the value to\n     be localized (or not), overriding the value of settings.USE_L10N.\n     \"\"\"\n+    if isinstance(format_type, Promise):\n+        format_type = str(format_type)\n     if use_l10n is None:\n         try:\n             use_l10n = settings._USE_L10N_INTERNAL\n"
+  },
+  "django__django-16801": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-16801",
+    "model_patch": ""
+  },
+  "sympy__sympy-22714": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-22714",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-13989": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-13989",
+    "model_patch": "diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py\nindex 4b73d5229..3404ae804 100644\n--- a/lib/matplotlib/axes/_axes.py\n+++ b/lib/matplotlib/axes/_axes.py\n@@ -6686,7 +6686,7 @@ optional.\n \n         density = bool(density) or bool(normed)\n         if density and not stacked:\n-            hist_kwargs = dict(density=density)\n+            hist_kwargs[\"density\"] = density\n \n         # List to store all the top coordinates of the histograms\n         tops = []\n"
+  },
+  "sphinx-doc__sphinx-7454": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-7454",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-13124": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-13124",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-26323": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-26323",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-14496": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-14496",
+    "model_patch": "diff --git a/sklearn/cluster/optics_.py b/sklearn/cluster/optics_.py\nindex 4f7eb11ab..9e7e54cd1 100755\n--- a/sklearn/cluster/optics_.py\n+++ b/sklearn/cluster/optics_.py\n@@ -437,7 +437,8 @@ if metric=\u2019precomputed\u2019.\n     n_samples = X.shape[0]\n     _validate_size(min_samples, n_samples, 'min_samples')\n     if min_samples <= 1:\n-        min_samples = max(2, min_samples * n_samples)\n+        # Convert proportion to integer number of neighbours\n+        min_samples = int(round(max(2, min_samples * n_samples)))\n \n     # Start all points as 'unprocessed' ##\n     reachability_ = np.empty(n_samples)\n@@ -619,7 +620,8 @@ def cluster_optics_xi(reachability, predecessor, ordering, min_samples,\n     n_samples = len(reachability)\n     _validate_size(min_samples, n_samples, 'min_samples')\n     if min_samples <= 1:\n-        min_samples = max(2, min_samples * n_samples)\n+        # Convert proportion to integer number of neighbours\n+        min_samples = int(round(max(2, min_samples * n_samples)))\n     if min_cluster_size is None:\n         min_cluster_size = min_samples\n     _validate_size(min_cluster_size, n_samples, 'min_cluster_size')\n"
+  },
+  "scikit-learn__scikit-learn-25232": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-25232",
+    "model_patch": "diff --git a/sklearn/impute/_iterative.py b/sklearn/impute/_iterative.py\nindex 1d918bc0c..1581ce598 100644\n--- a/sklearn/impute/_iterative.py\n+++ b/sklearn/impute/_iterative.py\n@@ -272,6 +272,7 @@ class IterativeImputer(_BaseImputer):\n     \"\"\"\n \n     _parameter_constraints: dict = {\n+\"fill_value\": \"no_validation\",\n         **_BaseImputer._parameter_constraints,\n         \"estimator\": [None, HasMethods([\"fit\", \"predict\"])],\n         \"sample_posterior\": [\"boolean\"],\n@@ -309,6 +310,7 @@ class IterativeImputer(_BaseImputer):\n         random_state=None,\n         add_indicator=False,\n         keep_empty_features=False,\n+        fill_value=None,\n     ):\n         super().__init__(\n             missing_values=missing_values,\n@@ -328,6 +330,7 @@ class IterativeImputer(_BaseImputer):\n         self.max_value = max_value\n         self.verbose = verbose\n         self.random_state = random_state\n+        self.fill_value = fill_value\n \n     def _impute_one_feature(\n         self,\n@@ -613,6 +616,7 @@ class IterativeImputer(_BaseImputer):\n             self.initial_imputer_ = SimpleImputer(\n                 missing_values=self.missing_values,\n                 strategy=self.initial_strategy,\n+                fill_value=self.fill_value,\n                 keep_empty_features=self.keep_empty_features,\n             )\n             X_filled = self.initial_imputer_.fit_transform(X)\n"
+  },
+  "sphinx-doc__sphinx-7910": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-7910",
+    "model_patch": ""
+  },
+  "sympy__sympy-21847": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-21847",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-24149": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-24149",
+    "model_patch": ""
+  }
+}

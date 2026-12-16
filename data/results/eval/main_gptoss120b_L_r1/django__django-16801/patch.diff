@@ -1,0 +1,23 @@
+diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py
+index 7f8eb128e1..db15e41d45 100644
+--- a/django/db/models/fields/files.py
++++ b/django/db/models/fields/files.py
+@@ -441,7 +441,17 @@ class ImageField(FileField):
+         # after their corresponding image field don't stay cleared by
+         # Model.__init__, see bug #11196.
+         # Only run post-initialization dimension update on non-abstract models
+-        if not cls._meta.abstract:
++        # and only when the field actually defines dimension fields.  Connecting
++        # the ``post_init`` signal for an ``ImageField`` that does not have a
++        # ``width_field`` or ``height_field`` incurs a measurable overhead when
++        # loading model instances – the signal handler is called for every
++        # instance but immediately returns because there are no dimensions to
++        # update.  Historically the handler was attached unconditionally, which
++        # caused a noticeable performance regression (≈30-40% slower model
++        # initialization) in applications that used ``ImageField`` without
++        # dimension fields.  To avoid this unnecessary work we only connect the
++        # signal when at least one of ``width_field`` or ``height_field`` is set.
++        if not cls._meta.abstract and (self.width_field or self.height_field):
+             signals.post_init.connect(self.update_dimension_fields, sender=cls)
+ 
+     def update_dimension_fields(self, instance, force=False, *args, **kwargs):

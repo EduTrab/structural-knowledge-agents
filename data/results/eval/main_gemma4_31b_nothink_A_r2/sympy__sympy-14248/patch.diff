@@ -1,0 +1,78 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..4e7cf4056 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,10 +1477,22 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
+-        terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
+-        return tex
+-
++        PREC = precedence(expr)
++        terms = []
++        for arg in expr.args:
++            if getattr(arg, 'is_MatMul', False):
++                coeff, matrices = arg.as_coeff_matrices()
++                if coeff == -1:
++                    sign, t = "-", self._print(matrices[0] if len(matrices)==1 else arg.__class__(*matrices))
++                else:
++                    sign, t = "+", self._print(arg)
++            else:
++                t = self._print(arg)
++                sign, t = ("-", t[1:]) if t.startswith('-') else ("+", t)
++            terms.extend([sign, r'\left(%s\right)' % t if precedence(arg) < PREC else t])
++        if not terms: return ""
++        sign = terms.pop(0)
++        return ("" if sign == "+" else sign) + ' '.join(terms).replace(' + ', ' + ').replace(' - ', ' - ')
+     def _print_MatMul(self, expr):
+         from sympy import Add, MatAdd, HadamardProduct
+ 
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c61..6a6e5260f 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -820,7 +820,6 @@ def _print_BlockMatrix(self, B):
+ 
+     def _print_MatAdd(self, expr):
+         return self._print_seq(expr.args, None, None, ' + ')
+-
+     def _print_MatMul(self, expr):
+         args = list(expr.args)
+         from sympy import Add, MatAdd, HadamardProduct
+@@ -2341,3 +2340,4 @@ def pager_print(expr, **settings):
+     if 'num_columns' not in settings:
+         settings['num_columns'] = 500000  # disable line wrap
+     pager(pretty(expr, **settings).encode(getpreferredencoding()))
++
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..c664bfe30 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -312,9 +312,22 @@ def _print_HadamardProduct(self, expr):
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
+-
++        PREC = precedence(expr)
++        terms = []
++        for arg in expr.args:
++            if getattr(arg, 'is_MatMul', False):
++                coeff, matrices = arg.as_coeff_matrices()
++                if coeff == -1:
++                    sign, t = "-", self._print(matrices[0] if len(matrices)==1 else arg.__class__(*matrices))
++                else:
++                    sign, t = "+", self._print(arg)
++            else:
++                t = self._print(arg)
++                sign, t = ("-", t[1:]) if t.startswith('-') else ("+", t)
++            terms.extend([sign, "(%s)" % t if precedence(arg) < PREC else t])
++        if not terms: return ""
++        sign = terms.pop(0)
++        return ("" if sign == "+" else sign) + ' '.join(terms)
+     def _print_NaN(self, expr):
+         return 'nan'
+ 

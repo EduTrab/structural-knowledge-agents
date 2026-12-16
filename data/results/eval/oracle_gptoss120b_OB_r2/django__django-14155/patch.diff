@@ -1,0 +1,30 @@
+diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py
+index 9b00e24509..ff892c31df 100755
+--- a/django/urls/resolvers.py
++++ b/django/urls/resolvers.py
+@@ -45,12 +45,20 @@ class ResolverMatch:
+         self.namespaces = [x for x in namespaces if x] if namespaces else []
+         self.namespace = ':'.join(self.namespaces)
+ 
+-        if not hasattr(func, '__name__'):
+-            # A class-based view
+-            self._func_path = func.__class__.__module__ + '.' + func.__class__.__name__
++        # Resolve the underlying view function for representation purposes.
++        # `functools.partial` objects wrap a callable and expose the original function via the `func` attribute.
++        # The original implementation used the partial directly, which caused the representation to show
++        # `functools.partial` as the function path, losing information about the real view and any pre‑bound arguments.
++        # We unwrap partials before constructing `_func_path` while keeping the original callable (the partial) in `self.func`.
++        view_func = func
++        if isinstance(func, functools.partial):
++            view_func = func.func
++        if not hasattr(view_func, "__name__"):
++            # A class‑based view (or other callable without __name__)
++            self._func_path = view_func.__class__.__module__ + "." + view_func.__class__.__name__
+         else:
+-            # A function-based view
+-            self._func_path = func.__module__ + '.' + func.__name__
++            # A regular function‑based view
++            self._func_path = view_func.__module__ + "." + view_func.__name__
+ 
+         view_path = url_name or self._func_path
+         self.view_name = ':'.join(self.namespaces + [view_path])

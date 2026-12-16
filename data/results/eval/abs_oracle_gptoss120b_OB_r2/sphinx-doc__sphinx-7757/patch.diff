@@ -1,0 +1,58 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..183b279b4 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -519,23 +519,27 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     # parameters
+     args = definition.args
+     params = []
+-
+-    if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
+-            annotation = ast_unparse(arg.annotation) or Parameter.empty
+-            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
+-
+-    for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++    # Handle positional-only arguments (PEP-570) and regular positional arguments
++    # together because ``args.defaults`` contains defaults for *all* positional
++    # parameters (both positional-only and positional-or-keyword).  The original
++    # implementation treated them separately which caused defaults for positional-
++    # only arguments to be lost.  We build a combined list of positional arguments
++    # and apply defaults based on the offset of ``args.defaults``.
++    posonly = getattr(args, "posonlyargs", [])  # type: ignore[attr-defined]
++    regular = args.args
++    all_pos = list(posonly) + list(regular)
++    defaults = getattr(args, "defaults", []) or []
++    offset = len(all_pos) - len(defaults)
++    for i, arg in enumerate(all_pos):
++        if i >= offset:
++            default_node = defaults[i - offset]
++            default = ast_unparse(default_node) or Parameter.empty
+         else:
+             default = Parameter.empty
+-
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+-        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
+-
++        kind = Parameter.POSITIONAL_ONLY if i < len(posonly) else Parameter.POSITIONAL_OR_KEYWORD
++        params.append(Parameter(arg.arg, kind, default=default, annotation=annotation))
++    # Preserve handling of *args, keyword‑only arguments and **kwargs as in the original implementation.
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
+         params.append(Parameter(args.vararg.arg, Parameter.VAR_POSITIONAL,
+@@ -551,7 +555,6 @@ def signature_from_str(signature: str) -> inspect.Signature:
+         annotation = ast_unparse(args.kwarg.annotation) or Parameter.empty
+         params.append(Parameter(args.kwarg.arg, Parameter.VAR_KEYWORD,
+                                 annotation=annotation))
+-
+     return_annotation = ast_unparse(definition.returns) or Parameter.empty
+ 
+     return inspect.Signature(params, return_annotation=return_annotation)
+Parameter(arg.arg, kind, default=default, annotation=annotation))
+     return_annotation = ast_unparse(definition.returns) or Parameter.empty
+ 
+     return inspect.Signature(params, return_annotation=return_annotation)

@@ -1,0 +1,48 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..34a174313 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -357,9 +357,22 @@ class MarkDecorator:
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+     """Obtain the unpacked marks that are stored on an object."""
+-    mark_list = getattr(obj, "pytestmark", [])
+-    if not isinstance(mark_list, list):
+-        mark_list = [mark_list]
++    if inspect.isclass(obj):
++        # Collect the marks declared on the class and all its base classes,
++        # following the MRO, so that marks are not lost when inheriting from
++        # multiple classes that each declare their own ``pytestmark``.
++        mark_list = []
++        for base in obj.__mro__:
++            # Only consider marks defined directly on the class itself (as
++            # opposed to inherited ones) to avoid duplicates.
++            own_mro_marks = base.__dict__.get("pytestmark", [])
++            if not isinstance(own_mro_marks, list):
++                own_mro_marks = [own_mro_marks]
++            mark_list.extend(own_mro_marks)
++    else:
++        mark_list = getattr(obj, "pytestmark", [])
++        if not isinstance(mark_list, list):
++            mark_list = [mark_list]
+     return normalize_mark_list(mark_list)
+ 
+ 
+@@ -388,7 +401,16 @@ def store_mark(obj, mark: Mark) -> None:
+     assert isinstance(mark, Mark), mark
+     # Always reassign name to avoid updating pytestmark in a reference that
+     # was only borrowed.
+-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
++    if inspect.isclass(obj):
++        # For classes, only consider the marks defined directly on the class
++        # itself; marks inherited from base classes are not duplicated here,
++        # as they are merged in by ``get_unpacked_marks``.
++        own_marks = obj.__dict__.get("pytestmark", [])
++    else:
++        own_marks = getattr(obj, "pytestmark", [])
++    if not isinstance(own_marks, list):
++        own_marks = [own_marks]
++    obj.pytestmark = [*normalize_mark_list(own_marks), mark]
+ 
+ 
+ # Typing for builtin pytest marks. This is cheating; it gives builtin marks

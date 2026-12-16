@@ -1,0 +1,42 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..866fc9cd9 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -356,11 +356,32 @@ class MarkDecorator:
+ 
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
+-    mark_list = getattr(obj, "pytestmark", [])
+-    if not isinstance(mark_list, list):
+-        mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++    """Obtain the unpacked marks that are stored on an object.
++
++    When the object is a class, marks from all classes in the MRO are collected.
++    """
++    if inspect.isclass(obj):
++        # Collect marks from all classes in the MRO, in order
++        seen_names: Set[str] = set()
++        marks: List[Mark] = []
++        for cls in obj.__mro__:
++            # Check if the attribute is directly on this class (not inherited)
++            if "pytestmark" in cls.__dict__:
++                mark_list = cls.__dict__["pytestmark"]
++                if not isinstance(mark_list, list):
++                    mark_list = [mark_list]
++                for mark in normalize_mark_list(mark_list):
++                    # Deduplicate by name, preserving MRO order
++                    if mark.name not in seen_names:
++                        seen_names.add(mark.name)
++                        marks.append(mark)
++        return iter(marks)
++    else:
++        # For non-class objects, just get marks directly from the object
++        mark_list = getattr(obj, "pytestmark", [])
++        if not isinstance(mark_list, list):
++            mark_list = [mark_list]
++        return normalize_mark_list(mark_list)
+ 
+ 
+ def normalize_mark_list(

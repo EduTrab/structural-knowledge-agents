@@ -1,0 +1,139 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..92a0f3c74 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -93,12 +93,15 @@ def combine_slices(slice1, slice2):
+         if slice2.stop is None:
+             stop = slice1.stop
+         else:
+-            if slice1.start is None:
+-                stop = slice2.stop
++            if slice2.stop is None:
++                stop = slice1.stop
+             else:
+-                stop = slice2.stop + slice1.start
+-            if slice1.stop is not None:
+-                stop = min(slice1.stop, stop)
++                if slice1.start is None:
++                    stop = slice2.stop
++                else:
++                    stop = slice2.stop + slice1.start
++                if slice1.stop is not None:
++                    stop = min(slice1.stop, stop)
+     return slice(start, stop)
+ 
+ 
+@@ -142,47 +145,32 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+         # figure out which pixel dimensions have been kept, then use axis correlation
+         # matrix to figure out which world dims are kept
+-        self._pixel_keep = np.nonzero([not isinstance(self._slices_pixel[ip], numbers.Integral)
+-                                       for ip in range(self._wcs.pixel_n_dim)])[0]
+-
+-        # axis_correlation_matrix[world, pixel]
+-        self._world_keep = np.nonzero(
+-            self._wcs.axis_correlation_matrix[:, self._pixel_keep].any(axis=1))[0]
+-
+-        if len(self._pixel_keep) == 0 or len(self._world_keep) == 0:
+-            raise ValueError("Cannot slice WCS: the resulting WCS should have "
+-                             "at least one pixel and one world dimension.")
+-
+-    @lazyproperty
+-    def dropped_world_dimensions(self):
+-        """
+-        Information describing the dropped world dimensions.
+-        """
+-        world_coords = self._pixel_to_world_values_all(*[0]*len(self._pixel_keep))
+-        dropped_info = defaultdict(list)
+-
+-        for i in range(self._wcs.world_n_dim):
+-
+-            if i in self._world_keep:
+-                continue
+-
+-            if "world_axis_object_classes" not in dropped_info:
+-                dropped_info["world_axis_object_classes"] = dict()
+-
+-            wao_classes = self._wcs.world_axis_object_classes
+-            wao_components = self._wcs.world_axis_object_components
++        self._pixel_keep = np.nonzero([not isinstance(s, numbers.Integral) for s in self._slices_pixel])[0]
++        
++        # find which world dimensions are kept
++        # A world dimension is kept if it's not correlated with any dropped pixel dimension.
++        self._world_keep = []
++        for iworld in range(self._wcs.world_n_dim):
++            correlated_pixels = np.nonzero(self._wcs.axis_correlation_matrix[iworld])[0]
++            if all(ipixel in self._pixel_keep for ipixel in correlated_pixels):
++                self._world_keep.append(iworld)
++        self._world_keep = np.array(self._world_keep)
+ 
+-            dropped_info["value"].append(world_coords[i])
+-            dropped_info["world_axis_names"].append(self._wcs.world_axis_names[i])
+-            dropped_info["world_axis_physical_types"].append(self._wcs.world_axis_physical_types[i])
+-            dropped_info["world_axis_units"].append(self._wcs.world_axis_units[i])
+-            dropped_info["world_axis_object_components"].append(wao_components[i])
+-            dropped_info["world_axis_object_classes"].update(dict(
+-                filter(
+-                    lambda x: x[0] == wao_components[i][0], wao_classes.items()
+-                )
+-            ))
+-            dropped_info["serialized_classes"] = self.serialized_classes
++    def get_dropped_info(self):
++        dropped_info = defaultdict(list)
++        for iworld in range(self._wcs.world_n_dim):
++            if iworld not in self._world_keep:
++                wao_components = self._wcs.world_axis_object_components[iworld]
++                dropped_info["world_axis_names"].append(self._wcs.world_axis_names[iworld])
++                dropped_info["world_axis_physical_types"].append(self._wcs.world_axis_physical_types[iworld])
++                dropped_info["world_axis_units"].append(self._wcs.world_axis_units[iworld])
++                dropped_info["world_axis_object_components"].append(wao_components)
++                dropped_info["world_axis_object_classes"].update(dict(
++                    filter(
++                        lambda x: x[0] == wao_components[0], self._wcs.world_axis_object_classes.items()
++                    )
++                ))
++        dropped_info["serialized_classes"] = self.serialized_classes
+         return dict(dropped_info)
+ 
+     @property
+@@ -251,7 +239,21 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                found = False
++                for ipixel in range(self._wcs.pixel_n_dim):
++                    if self._wcs.axis_correlation_matrix[iworld, ipixel] and \
++                       isinstance(self._slices_pixel[ipixel], numbers.Integral):
++                        pixels = [0] * self._wcs.pixel_n_dim
++                        pixels[ipixel] = self._slices_pixel[ipixel]
++                        w_vals = self._wcs.pixel_to_world_values(*pixels)
++                        if isinstance(w_vals, (tuple, list, np.ndarray)):
++                            world_arrays_new.append(w_vals[iworld])
++                        else:
++                            world_arrays_new.append(w_vals)
++                        found = True
++                        break
++                if not found:
++                    world_arrays_new.append(1.)
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+@@ -306,3 +308,17 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+     @property
+     def axis_correlation_matrix(self):
+         return self._wcs.axis_correlation_matrix[self._world_keep][:, self._pixel_keep]
++ = []
++        for idx in self._pixel_keep:
++            if self._slices_pixel[idx].start is None:
++                bounds.append(self._wcs.pixel_bounds[idx])
++            else:
++                imin, imax = self._wcs.pixel_bounds[idx]
++                start = self._slices_pixel[idx].start
++                bounds.append((imin - start, imax - start))
++
++        return tuple(bounds)
++
++    @property
++    def axis_correlation_matrix(self):
++        return self._wcs.axis_correlation_matrix[self._world_keep][:, self._pixel_keep]

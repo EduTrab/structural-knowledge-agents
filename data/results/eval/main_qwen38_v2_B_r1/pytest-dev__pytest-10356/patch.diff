@@ -1,0 +1,39 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..c7a219eb1 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -360,7 +360,33 @@ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++
++    res: List[Mark] = []
++    seen: Set[int] = set()
++
++    def add_marker_list(mark_list: Iterable[Mark]) -> None:
++        for mark in normalize_mark_list(mark_list):
++            mark_id = id(mark)
++            if mark_id not in seen:
++                # We must mark the Mark object as seen for normalization
++                # So that if it is also inherited it will be deduplicated.
++                seen.add(mark_id)
++                res.append(mark)
++
++    add_marker_list(mark_list)
++
++    # Walk through the MRO (which contains `obj` at first) and add any marks
++    # found, but only if the class where they are found actually has its own
++    # marks (not inherited from a base class).
++    if inspect.isclass(obj):
++        for cls in obj.__mro__[1:]:
++            cls_mark_list = getattr(cls, "pytestmark", [])
++            if not isinstance(cls_mark_list, list):
++                cls_mark_list = [cls_mark_list]
++            if cls_mark_list:  # Only if it defines its own marks
++                add_marker_list(cls_mark_list)
++
++    return res
+ 
+ 
+ def normalize_mark_list(

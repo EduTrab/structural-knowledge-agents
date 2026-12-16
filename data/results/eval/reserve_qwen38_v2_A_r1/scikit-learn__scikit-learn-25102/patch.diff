@@ -1,0 +1,72 @@
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6a..cc149eebb 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -12,12 +12,13 @@ def _wrap_in_pandas_container(
+     *,
+     columns,
+     index=None,
++    dtypes=None,
+ ):
+     """Create a Pandas DataFrame.
+ 
+-    If `data_to_wrap` is a DataFrame, then the `columns` and `index` will be changed
+-    inplace. If `data_to_wrap` is a ndarray, then a new DataFrame is created with
+-    `columns` and `index`.
++    If `data_to_wrap` is a DataFrame, then the `columns`, `index` and `dtypes`
++    will be changed inplace. If `data_to_wrap` is a ndarray, then a new DataFrame
++    is created with `columns`, `index` and `dtypes`.
+ 
+     Parameters
+     ----------
+@@ -36,6 +37,12 @@ def _wrap_in_pandas_container(
+     index : array-like, default=None
+         Index for data.
+ 
++    dtypes : series, default=None
++        The dtypes of the columns of the original input. If not None, the
++        dtypes of the output will be cast back to the dtypes of the original
++        input where this is possible, so that transformers that do not modify
++        the input values preserve the original dtypes.
++
+     Returns
+     -------
+     dataframe : DataFrame
+@@ -57,9 +64,26 @@ def _wrap_in_pandas_container(
+             data_to_wrap.columns = columns
+         if index is not None:
+             data_to_wrap.index = index
+-        return data_to_wrap
+-
+-    return pd.DataFrame(data_to_wrap, index=index, columns=columns)
++    else:
++        data_to_wrap = pd.DataFrame(data_to_wrap, index=index, columns=columns)
++
++    if dtypes is not None:
++        # Revert the dtypes of the output to the dtypes of the original input
++        # where possible. This is the case for transformers that do not modify
++        # the input values, e.g. selecting a subset of the features.
++        for column in data_to_wrap.columns:
++            if column in dtypes:
++                original_dtype = dtypes[column]
++                if data_to_wrap[column].dtype != original_dtype:
++                    try:
++                        data_to_wrap[column] = data_to_wrap[column].astype(
++                            original_dtype
++                        )
++                    except (TypeError, ValueError):
++                        # If the values cannot be cast to the original dtype,
++                        # keep the current dtype.
++                        continue
++    return data_to_wrap
+ 
+ 
+ def _get_output_config(method, estimator=None):
+@@ -131,6 +155,7 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
++        dtypes=getattr(original_input, "dtypes", None),
+     )
+ 
+ 

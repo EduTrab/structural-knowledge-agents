@@ -1,0 +1,55 @@
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..518f78611 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -268,8 +268,14 @@ class CheckExternalLinksBuilder(Builder):
+                 logger.info(darkgray('-ignored- ') + uri)
+             self.write_linkstat(linkstat)
+         elif status == 'local':
+-            logger.info(darkgray('-local-   ') + uri)
+-            self.write_entry('local', docname, filename, lineno, uri)
++            # check the file exists
++            if self.is_local_link(uri, docname):
++                logger.info(darkgray('-local-   ') + uri)
++                self.write_entry('local', docname, filename, lineno, uri)
++            else:
++                logger.info(red('broken    ') + uri)
++                self.write_entry('broken', docname, filename, lineno, uri)
++                self.app.statuscode = 1
+             self.write_linkstat(linkstat)
+         elif status == 'working':
+             logger.info(darkgreen('ok        ') + uri + info)
+@@ -299,6 +305,33 @@ class CheckExternalLinksBuilder(Builder):
+                              lineno, uri + ' to ' + info)
+             self.write_linkstat(linkstat)
+ 
++    def is_local_link(self, uri: str, docname: str) -> bool:
++        """Check whether a local (internal) link target exists in the source.
++
++        The link target ``uri`` is relative to the document that references it.
++        It is considered valid if it points to an existing file or to a
++        document (i.e. a source file with one of the configured source
++        suffixes) within the source directory.
++        """
++        # strip off the anchor part of the link
++        if '#' in uri:
++            uri = uri.split('#', 1)[0]
++        if not uri:
++            # only an anchor on the current document, nothing to check
++            return True
++
++        # the link is relative to the directory of the referencing document
++        basedir = path.dirname(docname)
++        # ``source_suffix`` is a mapping of suffix -> filetype
++        suffixes = self.app.config.source_suffix
++        for suffix in suffixes:
++            if path.exists(path.join(self.srcdir, basedir, uri + suffix)):
++                return True
++        # also allow links to plain (non-source) files
++        if path.exists(path.join(self.srcdir, basedir, uri)):
++            return True
++        return False
++
+     def get_target_uri(self, docname: str, typ: str = None) -> str:
+         return ''
+ 

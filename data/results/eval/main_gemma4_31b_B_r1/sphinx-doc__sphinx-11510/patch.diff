@@ -1,0 +1,66 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..890f14ae5 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -369,15 +369,33 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if (self.arguments[0].startswith('<') and
++            self.arguments[0].endswith('>')):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+ 
++        # Apply source-read event to the included file
++        encoding = self.options.get(
++            'encoding', self.state.document.settings.input_encoding)
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError:
++            # If we can't read the file, let super().run() handle the error
++            return super().run()
++
++        arg = [content]
++        self.env.app.events.emit('source-read', filename, arg)
++        modified_content = arg[0]
++
++        from unittest.mock import patch
++        import docutils.io
++        with patch('docutils.io.FileInput.read', return_value=modified_content), \
++             patch('docutils.io.FileInput.readlines', return_value=modified_content.splitlines(keepends=True)):
++            return super().run()
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+r, Any]:
+         'parallel_read_safe': True,
+         'parallel_write_safe': True,
+     }
++}
+       with open(filename, 'r', encoding='utf-8') as f:
++                content = f.read()
++        except OSError:
++            # If we can't read the file, let super().run() handle the error
++            return super().run()
++
++        arg = [content]
++        self.env.app.events.emit('source-read', filename, arg)
++        modified_content = arg[0]
++
++        from unittest.mock import patch
++        import docutils.io
++        with patch('docutils.io.FileInput.read', return_value=modified_content),              patch('docutils.io.FileInput.readlines', return_value=modified_content.splitlines(keepends=True)):
++            return super().run()
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
+         return super().run()
+ 
+ 

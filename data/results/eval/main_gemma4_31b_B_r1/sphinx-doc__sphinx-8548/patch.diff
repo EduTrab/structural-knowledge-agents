@@ -1,0 +1,44 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..56c7bd50f 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -597,16 +597,24 @@ class Documenter:
+         if self.analyzer:
+             attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
+-                key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
++                membername = self.objpath[-1]
++                namespace = '.'.join(self.objpath[:-1])
++                key = (namespace, membername)
++                
++                actual_key = None
+                 if key in attr_docs:
++                    actual_key = key
++                elif inspect.isclass(self.parent):
++                    for cls in self.parent.__mro__:
++                        if (cls.__qualname__, membername) in attr_docs:
++                            actual_key = (cls.__qualname__, membername)
++                            break
++                
++                if actual_key:
+                     no_docstring = True
+-                    # make a copy of docstring for attributes to avoid cache
+-                    # the change of autodoc-process-docstring event.
+-                    docstrings = [list(attr_docs[key])]
+-
++                    docstrings = [list(attr_docs[actual_key])]
+                     for i, line in enumerate(self.process_doc(docstrings)):
+                         self.add_line(line, sourcename, i)
+-
+         # add content from docstrings
+         if not no_docstring:
+             docstrings = self.get_doc()
+@@ -746,7 +754,7 @@ class Documenter:
+                         keep = has_doc or self.options.undoc_members
+                 else:
+                     keep = False
+-            elif (namespace, membername) in attr_docs:
++            elif (namespace, membername) in attr_docs or (inspect.isclass(self.object) and any((cls.__qualname__, membername) in attr_docs for cls in self.object.__mro__)):
+                 if want_all and isprivate:
+                     if self.options.private_members is None:
+                         keep = False

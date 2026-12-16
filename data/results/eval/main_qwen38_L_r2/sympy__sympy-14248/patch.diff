@@ -1,0 +1,125 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..b2e924615 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,8 +1477,31 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
++        from sympy.matrices.expressions.matmul import MatMul
+         terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
++        tex = ""
++        for i, term in enumerate(terms):
++            neg = (term.is_MatMul and len(term.args) > 1
++                   and term.args[0].is_Number and term.args[0] < 0)
++            if i == 0:
++                pass
++            elif neg:
++                tex += " - "
++            else:
++                tex += " + "
++            if neg:
++                if i == 0:
++                    tex += "-"
++                coeff = term.args[0]
++                rest = term.args[1:]
++                if coeff == -1:
++                    term = rest[0] if len(rest) == 1 else MatMul(*rest)
++                else:
++                    term = MatMul(-coeff, *rest)
++            term_tex = self._print(term)
++            if self._needs_add_brackets(term):
++                term_tex = r"\left(%s\right)" % term_tex
++            tex += term_tex
+         return tex
+ 
+     def _print_MatMul(self, expr):
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c61..a53166737 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -819,7 +819,34 @@ def _print_BlockMatrix(self, B):
+         return self._print(B.blocks)
+ 
+     def _print_MatAdd(self, expr):
+-        return self._print_seq(expr.args, None, None, ' + ')
++        from sympy.matrices.expressions.matmul import MatMul
++        terms = list(expr.args)
++        s = None
++        for i, term in enumerate(terms):
++            neg = (term.is_MatMul and len(term.args) > 1
++                   and term.args[0].is_Number and term.args[0] < 0)
++            if neg:
++                coeff = term.args[0]
++                rest = term.args[1:]
++                if coeff == -1:
++                    mag = rest[0] if len(rest) == 1 else MatMul(*rest)
++                else:
++                    mag = MatMul(-coeff, *rest)
++            else:
++                mag = term
++            pform = self._print(mag)
++            if i == 0:
++                prefix = '-' if neg else ''
++            else:
++                prefix = ' - ' if neg else ' + '
++            pform = prettyForm(*stringPict.next(prefix, pform))
++            if s is None:
++                s = pform
++            else:
++                s = prettyForm(*stringPict.next(s, pform))
++        if s is None:
++            s = stringPict('')
++        return s
+ 
+     def _print_MatMul(self, expr):
+         args = list(expr.args)
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..cb877f2aa 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -304,16 +304,39 @@ def _print_Mul(self, expr):
+             return sign + '*'.join(a_str) + "/(%s)" % '*'.join(b_str)
+ 
+     def _print_MatMul(self, expr):
+-        return '*'.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        args = list(expr.args)
++        # handle a leading numeric coefficient the same way that
++        # _print_Mul does (i.e. -3*A should print as -3*A, not (-3)*A)
++        sign = ""
++        if args and args[0].is_Number:
++            coeff = args.pop(0)
++            if coeff < 0:
++                sign = "-"
++                coeff = -coeff
++            if coeff != 1:
++                args.insert(0, coeff)
++        return sign + '*'.join([self.parenthesize(arg, precedence(expr))
++            for arg in args])
+ 
+     def _print_HadamardProduct(self, expr):
+         return '.*'.join([self.parenthesize(arg, precedence(expr))
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        terms = list(expr.args)
++        l = []
++        for term in terms:
++            t = self.parenthesize(term, precedence(expr))
++            if t.startswith('-'):
++                sign = "-"
++                t = t[1:]
++            else:
++                sign = "+"
++            l.extend([sign, t])
++        sign = l.pop(0)
++        if sign == '+':
++            sign = ""
++        return sign + ' '.join(l)
+ 
+     def _print_NaN(self, expr):
+         return 'nan'

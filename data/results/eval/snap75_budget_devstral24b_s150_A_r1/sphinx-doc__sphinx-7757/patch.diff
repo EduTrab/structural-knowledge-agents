@@ -1,0 +1,2330 @@
+diff --git a/apply_fix.py b/apply_fix.py
+new file mode 100644
+index 000000000..6a628522d
+--- /dev/null
++++ b/apply_fix.py
+@@ -0,0 +1,90 @@
++"""Apply the fix to inspect.py."""
++
++# Read the file
++with open('/testbed/sphinx/util/inspect.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the posonlyargs loop
++old_posonly_loop = '''    if hasattr(args, "posonlyargs"):
++        for arg in args.posonlyargs:  # type: ignore
++            annotation = ast_unparse(arg.annotation) or Parameter.empty
++            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                    annotation=annotation))'''
++
++new_posonly_loop = '''    if hasattr(args, "posonlyargs"):
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
++            # Assign defaults to positional-only parameters
++            if i < num_without_defaults:
++                default = Parameter.empty
++            else:
++                default = ast_unparse(args.defaults[i - num_without_defaults])
++
++            annotation = ast_unparse(arg.annotation) or Parameter.empty
++            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                    default=default, annotation=annotation))'''
++
++content = content.replace(old_posonly_loop, new_posonly_loop)
++
++# Add the calculation of num_with_defaults and num_without_defaults
++old_params_section = '''    # parameters
++    args = definition.args
++    params = []'''
++
++new_params_section = '''    # parameters
++    args = definition.args
++    params = []
++
++    # Calculate how many parameters have defaults
++    total_params = len(args.posonlyargs) + len(args.args)
++    num_with_defaults = min(total_params, len(args.defaults))
++    num_without_defaults = total_params - num_with_defaults'''
++
++content = content.replace(old_params_section, new_params_section)
++
++# Write the file
++with open('/testbed/sphinx/util/inspect.py', 'w') as f:
++    f.write(content)
++
++print("Fix applied!")
++          # Replace the block
++                lines[j:k+1] = new_lines
++                break
++        break
++
++# Also need to add the calculation of num_with_defaults and num_without_defaults
++for i, line in enumerate(lines):
++    if '# parameters' in line:
++        print(f"Found '# parameters' at line {i+1}")
++        
++        # Add the calculation after "args = definition.args"
++        for j in range(i, min(i+5, len(lines))):
++            if 'args = definition.args' in lines[j]:
++                print(f"Found 'args = definition.args' at line {j+1}")
++                
++                # Add the calculation
++                indent = len(lines[j]) - len(lines[j].lstrip())
++                new_lines = [
++                    lines[j],
++                    ' ' * indent + '\n',
++                    ' ' * indent + '# Calculate how many parameters have defaults\n',
++                    ' ' * indent + 'total_params = len(args.posonlyargs) + len(args.args)\n',
++                    ' ' * indent + 'num_with_defaults = min(total_params, len(args.defaults))\n',
++                    ' ' * indent + 'num_without_defaults = total_params - num_with_defaults\n',
++                    ' ' * indent + '\n',
++                ]
++                
++                lines[j] = new_lines[0]
++                lines.insert(j+1, new_lines[2])
++                lines.insert(j+2, new_lines[3])
++                lines.insert(j+3, new_lines[4])
++                lines.insert(j+4, new_lines[5])
++                lines.insert(j+5, new_lines[6])
++                lines.insert(j+6, new_lines[7])
++                break
++        break
++
++# Write the file
++with open('/testbed/sphinx/util/inspect.py', 'w') as f:
++    f.writelines(lines)
++
++print("Fix applied!")
+diff --git a/apply_fix_proper.py b/apply_fix_proper.py
+new file mode 100644
+index 000000000..5fd5daffc
+--- /dev/null
++++ b/apply_fix_proper.py
+@@ -0,0 +1,58 @@
++"""Apply the fix to inspect.py properly."""
++
++# Read the file
++with open('/testbed/sphinx/util/inspect.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the line numbers we need to modify
++posonly_start = None
++posonly_end = None
++params_section_end = None
++
++for i, line in enumerate(lines):
++    if 'if hasattr(args, "posonlyargs"):' in line:
++        posonly_start = i
++    if posonly_start is not None and 'params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,' in line:
++        posonly_end = i
++        break
++
++for i, line in enumerate(lines):
++    if '# parameters' in line:
++        for j in range(i, min(i+5, len(lines))):
++            if 'params = []' in lines[j]:
++                params_section_end = j
++                break
++        break
++
++print(f"posonly_start: {posonly_start}, posonly_end: {posonly_end}")
++print(f"params_section_end: {params_section_end}")
++
++# Replace the posonlyargs loop
++new_posonly_lines = [
++    '    # Calculate how many parameters have defaults\n',
++    '    total_params = len(args.posonlyargs) + len(args.args)\n',
++    '    num_with_defaults = min(total_params, len(args.defaults))\n',
++    '    num_without_defaults = total_params - num_with_defaults\n',
++    '\n',
++    '    if hasattr(args, "posonlyargs"):\n',
++    '        for i, arg in enumerate(args.posonlyargs):  # type: ignore\n',
++    '            # Assign defaults to positional-only parameters\n',
++    '            if i < num_without_defaults:\n',
++    '                default = Parameter.empty\n',
++    '            else:\n',
++    '                default = ast_unparse(args.defaults[i - num_without_defaults])\n',
++    '\n',
++    '            annotation = ast_unparse(arg.annotation) or Parameter.empty\n',
++    '            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,\n',
++    '                                    default=default, annotation=annotation))\n',
++]
++
++# Replace the section
++new_lines = lines[:params_section_end + 1] + new_posonly_lines
++new_lines.extend(lines[posonly_end + 1:])
++
++# Write the file
++with open('/testbed/sphinx/util/inspect.py', 'w') as f:
++    f.writelines(new_lines)
++
++print("Fix applied!")
+diff --git a/fix.patch b/fix.patch
+new file mode 100644
+index 000000000..dce5fd08e
+--- /dev/null
++++ b/fix.patch
+@@ -0,0 +1,25 @@
++--- a/sphinx/util/inspect.py
+++++ b/sphinx/util/inspect.py
++@@ -521,9 +521,20 @@ def signature_from_str(signature: str) -> inspect.Signature:
++ 
++     # parameters
++     args = definition.args
++     params = []
++ 
+++    # Calculate how many parameters have defaults
+++    total_params = len(args.posonlyargs) + len(args.args)
+++    num_with_defaults = min(total_params, len(args.defaults))
+++    num_without_defaults = total_params - num_with_defaults
+++
++     if hasattr(args, "posonlyargs"):
++-        for arg in args.posonlyargs:  # type: ignore
+++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
+++            # Assign defaults to positional-only parameters
+++            if i < num_without_defaults:
+++                default = Parameter.empty
+++            else:
+++                default = ast_unparse(args.defaults[i - num_without_defaults])
+++            
++             annotation = ast_unparse(arg.annotation) or Parameter.empty
++             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                     default=default, annotation=annotation))
+diff --git a/fix_signature_from_str.py b/fix_signature_from_str.py
+new file mode 100644
+index 000000000..faab53a1e
+--- /dev/null
++++ b/fix_signature_from_str.py
+@@ -0,0 +1,64 @@
++"""Script to show the fix for signature_from_str."""
++
++# Current code (lines 524-527):
++"""
++if hasattr(args, "posonlyargs"):
++    for arg in args.posonlyargs:  # type: ignore
++        annotation = ast_unparse(arg.annotation) or Parameter.empty
++        params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                annotation=annotation))
++"""
++
++# Fixed code:
++"""
++if hasattr(args, "posonlyargs"):
++    # Count how many positional-only args have defaults
++    # Defaults are assigned from right to left
++    num_posonly_with_defaults = min(len(args.posonlyargs), len(args.defaults))
++    
++    for i, arg in enumerate(args.posonlyargs):  # type: ignore
++        # Calculate the index in defaults array (from right to left)
++        default_index = len(args.defaults) - len(args.args) - (len(args.posonlyargs) - i - 1)
++        
++        if default_index >= 0 and default_index < len(args.defaults):
++            default = ast_unparse(args.defaults[default_index])
++        else:
++            default = Parameter.empty
++            
++        annotation = ast_unparse(arg.annotation) or Parameter.empty
++        params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                default=default, annotation=annotation))
++"""
++
++# Actually, let me think about this more carefully...
++# The defaults array contains defaults for BOTH posonlyargs and args
++# The order is: [default for last posonlyarg, default for second-to-last posonlyarg, ..., default for last arg]
++# So for: def func(a, b=0, /, c=1): pass
++# defaults = [0, 1] where:
++#   - 0 is for b (last posonlyarg)
++#   - 1 is for c (last arg)
++#
++# For: def func(a=0, b=1, /): pass
++# defaults = [0, 1] where:
++#   - 0 is for a (last posonlyarg)
++#   - 1 is for b (second-to-last posonlyarg)
++#
++# So the formula is:
++# For posonlyarg at index i (0-based from left):
++#   default_index = len(defaults) - len(args) - (len(posonlyargs) - i - 1)
++#
++# Let me verify this:
++# Example 1: def func(a, b=0, /, c=1): pass
++#   posonlyargs = [a, b], args = [c], defaults = [0, 1]
++#   For a (i=0): default_index = 2 - 1 - (2 - 0 - 1) = 2 - 1 - 1 = 0 ✓ (no default)
++#   For b (i=1): default_index = 2 - 1 - (2 - 1 - 1) = 2 - 1 - 0 = 1 ✗ (should be 0)
++#
++# Hmm, that's not right. Let me think differently...
++# Actually, the defaults are assigned from right to left to the parameters on the left
++# So for: def func(a, b=0, /, c=1): pass
++#   - c=1 is the last parameter with a default, so it gets defaults[0] = 1
++#   - b=0 is the second-to-last parameter with a default, so it gets defaults[1] = 0
++#
++# Wait, that's backwards from what I thought. Let me check the actual order...
++
++print("Let me re-examine the AST to understand the order of defaults")
+diff --git a/new_inspect_section.txt b/new_inspect_section.txt
+new file mode 100644
+index 000000000..214a5f282
+--- /dev/null
++++ b/new_inspect_section.txt
+@@ -0,0 +1,20 @@
++    # parameters
++    args = definition.args
++    params = []
++
++    # Calculate how many parameters have defaults
++    total_params = len(args.posonlyargs) + len(args.args)
++    num_with_defaults = min(total_params, len(args.defaults))
++    num_without_defaults = total_params - num_with_defaults
++
++    if hasattr(args, "posonlyargs"):
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
++            # Assign defaults to positional-only parameters
++            if i < num_without_defaults:
++                default = Parameter.empty
++            else:
++                default = ast_unparse(args.defaults[i - num_without_defaults])
++
++            annotation = ast_unparse(arg.annotation) or Parameter.empty
++            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                    default=default, annotation=annotation))
+diff --git a/sphinx/util/inspect.py.bak b/sphinx/util/inspect.py.bak
+new file mode 100644
+index 000000000..15f0d66e2
+--- /dev/null
++++ b/sphinx/util/inspect.py.bak
+@@ -0,0 +1,734 @@
++"""
++    sphinx.util.inspect
++    ~~~~~~~~~~~~~~~~~~~
++
++    Helpers for inspecting Python modules.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import builtins
++import enum
++import inspect
++import re
++import sys
++import typing
++import warnings
++from functools import partial, partialmethod
++from inspect import (  # NOQA
++    Parameter, isclass, ismethod, ismethoddescriptor
++)
++from io import StringIO
++from typing import Any, Callable, Mapping, List, Optional, Tuple
++from typing import cast
++
++from sphinx.deprecation import RemovedInSphinx40Warning, RemovedInSphinx50Warning
++from sphinx.pycode.ast import ast  # for py35-37
++from sphinx.pycode.ast import unparse as ast_unparse
++from sphinx.util import logging
++from sphinx.util.typing import stringify as stringify_annotation
++
++if sys.version_info > (3, 7):
++    from types import (
++        ClassMethodDescriptorType,
++        MethodDescriptorType,
++        WrapperDescriptorType
++    )
++else:
++    ClassMethodDescriptorType = type(object.__init__)
++    MethodDescriptorType = type(str.join)
++    WrapperDescriptorType = type(dict.__dict__['fromkeys'])
++
++logger = logging.getLogger(__name__)
++
++memory_address_re = re.compile(r' at 0x[0-9a-f]{8,16}(?=>)', re.IGNORECASE)
++
++
++# Copied from the definition of inspect.getfullargspec from Python master,
++# and modified to remove the use of special flags that break decorated
++# callables and bound methods in the name of backwards compatibility. Used
++# under the terms of PSF license v2, which requires the above statement
++# and the following:
++#
++#   Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009,
++#   2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017 Python Software
++#   Foundation; All Rights Reserved
++def getargspec(func: Callable) -> Any:
++    """Like inspect.getfullargspec but supports bound methods, and wrapped
++    methods."""
++    warnings.warn('sphinx.ext.inspect.getargspec() is deprecated',
++                  RemovedInSphinx50Warning, stacklevel=2)
++    # On 3.5+, signature(int) or similar raises ValueError. On 3.4, it
++    # succeeds with a bogus signature. We want a TypeError uniformly, to
++    # match historical behavior.
++    if (isinstance(func, type) and
++            is_builtin_class_method(func, "__new__") and
++            is_builtin_class_method(func, "__init__")):
++        raise TypeError(
++            "can't compute signature for built-in type {}".format(func))
++
++    sig = inspect.signature(func)
++
++    args = []
++    varargs = None
++    varkw = None
++    kwonlyargs = []
++    defaults = ()
++    annotations = {}
++    defaults = ()
++    kwdefaults = {}
++
++    if sig.return_annotation is not sig.empty:
++        annotations['return'] = sig.return_annotation
++
++    for param in sig.parameters.values():
++        kind = param.kind
++        name = param.name
++
++        if kind is Parameter.POSITIONAL_ONLY:
++            args.append(name)
++        elif kind is Parameter.POSITIONAL_OR_KEYWORD:
++            args.append(name)
++            if param.default is not param.empty:
++                defaults += (param.default,)  # type: ignore
++        elif kind is Parameter.VAR_POSITIONAL:
++            varargs = name
++        elif kind is Parameter.KEYWORD_ONLY:
++            kwonlyargs.append(name)
++            if param.default is not param.empty:
++                kwdefaults[name] = param.default
++        elif kind is Parameter.VAR_KEYWORD:
++            varkw = name
++
++        if param.annotation is not param.empty:
++            annotations[name] = param.annotation
++
++    if not kwdefaults:
++        # compatibility with 'func.__kwdefaults__'
++        kwdefaults = None
++
++    if not defaults:
++        # compatibility with 'func.__defaults__'
++        defaults = None
++
++    return inspect.FullArgSpec(args, varargs, varkw, defaults,
++                               kwonlyargs, kwdefaults, annotations)
++
++
++def unwrap(obj: Any) -> Any:
++    """Get an original object from wrapped object (wrapped functions)."""
++    try:
++        return inspect.unwrap(obj)
++    except ValueError:
++        # might be a mock object
++        return obj
++
++
++def unwrap_all(obj: Any, *, stop: Callable = None) -> Any:
++    """
++    Get an original object from wrapped object (unwrapping partials, wrapped
++    functions, and other decorators).
++    """
++    while True:
++        if stop and stop(obj):
++            return obj
++        elif ispartial(obj):
++            obj = obj.func
++        elif inspect.isroutine(obj) and hasattr(obj, '__wrapped__'):
++            obj = obj.__wrapped__
++        elif isclassmethod(obj):
++            obj = obj.__func__
++        elif isstaticmethod(obj):
++            obj = obj.__func__
++        else:
++            return obj
++
++
++def isenumclass(x: Any) -> bool:
++    """Check if the object is subclass of enum."""
++    return inspect.isclass(x) and issubclass(x, enum.Enum)
++
++
++def isenumattribute(x: Any) -> bool:
++    """Check if the object is attribute of enum."""
++    return isinstance(x, enum.Enum)
++
++
++def unpartial(obj: Any) -> Any:
++    """Get an original object from partial object.
++
++    This returns given object itself if not partial.
++    """
++    while ispartial(obj):
++        obj = obj.func
++
++    return obj
++
++
++def ispartial(obj: Any) -> bool:
++    """Check if the object is partial."""
++    return isinstance(obj, (partial, partialmethod))
++
++
++def isclassmethod(obj: Any) -> bool:
++    """Check if the object is classmethod."""
++    if isinstance(obj, classmethod):
++        return True
++    elif inspect.ismethod(obj) and obj.__self__ is not None and isclass(obj.__self__):
++        return True
++
++    return False
++
++
++def isstaticmethod(obj: Any, cls: Any = None, name: str = None) -> bool:
++    """Check if the object is staticmethod."""
++    if isinstance(obj, staticmethod):
++        return True
++    elif cls and name:
++        # trace __mro__ if the method is defined in parent class
++        #
++        # .. note:: This only works well with new style classes.
++        for basecls in getattr(cls, '__mro__', [cls]):
++            meth = basecls.__dict__.get(name)
++            if meth:
++                if isinstance(meth, staticmethod):
++                    return True
++                else:
++                    return False
++
++    return False
++
++
++def isdescriptor(x: Any) -> bool:
++    """Check if the object is some kind of descriptor."""
++    for item in '__get__', '__set__', '__delete__':
++        if hasattr(safe_getattr(x, item, None), '__call__'):
++            return True
++    return False
++
++
++def isabstractmethod(obj: Any) -> bool:
++    """Check if the object is an abstractmethod."""
++    return safe_getattr(obj, '__isabstractmethod__', False) is True
++
++
++def is_cython_function_or_method(obj: Any) -> bool:
++    """Check if the object is a function or method in cython."""
++    try:
++        return obj.__class__.__name__ == 'cython_function_or_method'
++    except AttributeError:
++        return False
++
++
++def isattributedescriptor(obj: Any) -> bool:
++    """Check if the object is an attribute like descriptor."""
++    if inspect.isdatadescriptor(obj):
++        # data descriptor is kind of attribute
++        return True
++    elif isdescriptor(obj):
++        # non data descriptor
++        unwrapped = unwrap(obj)
++        if isfunction(unwrapped) or isbuiltin(unwrapped) or inspect.ismethod(unwrapped):
++            # attribute must not be either function, builtin and method
++            return False
++        elif is_cython_function_or_method(unwrapped):
++            # attribute must not be either function and method (for cython)
++            return False
++        elif inspect.isclass(unwrapped):
++            # attribute must not be a class
++            return False
++        elif isinstance(unwrapped, (ClassMethodDescriptorType,
++                                    MethodDescriptorType,
++                                    WrapperDescriptorType)):
++            # attribute must not be a method descriptor
++            return False
++        elif type(unwrapped).__name__ == "instancemethod":
++            # attribute must not be an instancemethod (C-API)
++            return False
++        else:
++            return True
++    else:
++        return False
++
++
++def is_singledispatch_function(obj: Any) -> bool:
++    """Check if the object is singledispatch function."""
++    if (inspect.isfunction(obj) and
++            hasattr(obj, 'dispatch') and
++            hasattr(obj, 'register') and
++            obj.dispatch.__module__ == 'functools'):
++        return True
++    else:
++        return False
++
++
++def is_singledispatch_method(obj: Any) -> bool:
++    """Check if the object is singledispatch method."""
++    try:
++        from functools import singledispatchmethod  # type: ignore
++        return isinstance(obj, singledispatchmethod)
++    except ImportError:  # py35-37
++        return False
++
++
++def isfunction(obj: Any) -> bool:
++    """Check if the object is function."""
++    return inspect.isfunction(unwrap_all(obj))
++
++
++def isbuiltin(obj: Any) -> bool:
++    """Check if the object is builtin."""
++    return inspect.isbuiltin(unwrap_all(obj))
++
++
++def isroutine(obj: Any) -> bool:
++    """Check is any kind of function or method."""
++    return inspect.isroutine(unwrap_all(obj))
++
++
++def iscoroutinefunction(obj: Any) -> bool:
++    """Check if the object is coroutine-function."""
++    # unwrap staticmethod, classmethod and partial (except wrappers)
++    obj = unwrap_all(obj, stop=lambda o: hasattr(o, '__wrapped__'))
++    if hasattr(obj, '__code__') and inspect.iscoroutinefunction(obj):
++        # check obj.__code__ because iscoroutinefunction() crashes for custom method-like
++        # objects (see https://github.com/sphinx-doc/sphinx/issues/6605)
++        return True
++    else:
++        return False
++
++
++def isproperty(obj: Any) -> bool:
++    """Check if the object is property."""
++    return isinstance(obj, property)
++
++
++def safe_getattr(obj: Any, name: str, *defargs: Any) -> Any:
++    """A getattr() that turns all exceptions into AttributeErrors."""
++    try:
++        return getattr(obj, name, *defargs)
++    except Exception:
++        # sometimes accessing a property raises an exception (e.g.
++        # NotImplementedError), so let's try to read the attribute directly
++        try:
++            # In case the object does weird things with attribute access
++            # such that accessing `obj.__dict__` may raise an exception
++            return obj.__dict__[name]
++        except Exception:
++            pass
++
++        # this is a catch-all for all the weird things that some modules do
++        # with attribute access
++        if defargs:
++            return defargs[0]
++
++        raise AttributeError(name)
++
++
++def safe_getmembers(object: Any, predicate: Callable[[str], bool] = None,
++                    attr_getter: Callable = safe_getattr) -> List[Tuple[str, Any]]:
++    """A version of inspect.getmembers() that uses safe_getattr()."""
++    warnings.warn('safe_getmembers() is deprecated', RemovedInSphinx40Warning, stacklevel=2)
++
++    results = []  # type: List[Tuple[str, Any]]
++    for key in dir(object):
++        try:
++            value = attr_getter(object, key, None)
++        except AttributeError:
++            continue
++        if not predicate or predicate(value):
++            results.append((key, value))
++    results.sort()
++    return results
++
++
++def object_description(object: Any) -> str:
++    """A repr() implementation that returns text safe to use in reST context."""
++    if isinstance(object, dict):
++        try:
++            sorted_keys = sorted(object)
++        except Exception:
++            pass  # Cannot sort dict keys, fall back to generic repr
++        else:
++            items = ("%s: %s" %
++                     (object_description(key), object_description(object[key]))
++                     for key in sorted_keys)
++            return "{%s}" % ", ".join(items)
++    if isinstance(object, set):
++        try:
++            sorted_values = sorted(object)
++        except TypeError:
++            pass  # Cannot sort set values, fall back to generic repr
++        else:
++            return "{%s}" % ", ".join(object_description(x) for x in sorted_values)
++    if isinstance(object, frozenset):
++        try:
++            sorted_values = sorted(object)
++        except TypeError:
++            pass  # Cannot sort frozenset values, fall back to generic repr
++        else:
++            return "frozenset({%s})" % ", ".join(object_description(x)
++                                                 for x in sorted_values)
++    try:
++        s = repr(object)
++    except Exception:
++        raise ValueError
++    # Strip non-deterministic memory addresses such as
++    # ``<__main__.A at 0x7f68cb685710>``
++    s = memory_address_re.sub('', s)
++    return s.replace('\n', ' ')
++
++
++def is_builtin_class_method(obj: Any, attr_name: str) -> bool:
++    """If attr_name is implemented at builtin class, return True.
++
++        >>> is_builtin_class_method(int, '__init__')
++        True
++
++    Why this function needed? CPython implements int.__init__ by Descriptor
++    but PyPy implements it by pure Python code.
++    """
++    try:
++        mro = inspect.getmro(obj)
++    except AttributeError:
++        # no __mro__, assume the object has no methods as we know them
++        return False
++
++    try:
++        cls = next(c for c in mro if attr_name in safe_getattr(c, '__dict__', {}))
++    except StopIteration:
++        return False
++
++    try:
++        name = safe_getattr(cls, '__name__')
++    except AttributeError:
++        return False
++
++    return getattr(builtins, name, None) is cls
++
++
++def signature(subject: Callable, bound_method: bool = False, follow_wrapped: bool = False
++              ) -> inspect.Signature:
++    """Return a Signature object for the given *subject*.
++
++    :param bound_method: Specify *subject* is a bound method or not
++    :param follow_wrapped: Same as ``inspect.signature()``.
++                           Defaults to ``False`` (get a signature of *subject*).
++    """
++    try:
++        try:
++            signature = inspect.signature(subject, follow_wrapped=follow_wrapped)
++        except ValueError:
++            # follow built-in wrappers up (ex. functools.lru_cache)
++            signature = inspect.signature(subject)
++        parameters = list(signature.parameters.values())
++        return_annotation = signature.return_annotation
++    except IndexError:
++        # Until python 3.6.4, cpython has been crashed on inspection for
++        # partialmethods not having any arguments.
++        # https://bugs.python.org/issue33009
++        if hasattr(subject, '_partialmethod'):
++            parameters = []
++            return_annotation = Parameter.empty
++        else:
++            raise
++
++    try:
++        # Update unresolved annotations using ``get_type_hints()``.
++        annotations = typing.get_type_hints(subject)
++        for i, param in enumerate(parameters):
++            if isinstance(param.annotation, str) and param.name in annotations:
++                parameters[i] = param.replace(annotation=annotations[param.name])
++        if 'return' in annotations:
++            return_annotation = annotations['return']
++    except Exception:
++        # ``get_type_hints()`` does not support some kind of objects like partial,
++        # ForwardRef and so on.
++        pass
++
++    if bound_method:
++        if inspect.ismethod(subject):
++            # ``inspect.signature()`` considers the subject is a bound method and removes
++            # first argument from signature.  Therefore no skips are needed here.
++            pass
++        else:
++            if len(parameters) > 0:
++                parameters.pop(0)
++
++    return inspect.Signature(parameters, return_annotation=return_annotation)
++
++
++def stringify_signature(sig: inspect.Signature, show_annotation: bool = True,
++                        show_return_annotation: bool = True) -> str:
++    """Stringify a Signature object.
++
++    :param show_annotation: Show annotation in result
++    """
++    args = []
++    last_kind = None
++    for param in sig.parameters.values():
++        if param.kind != param.POSITIONAL_ONLY and last_kind == param.POSITIONAL_ONLY:
++            # PEP-570: Separator for Positional Only Parameter: /
++            args.append('/')
++        if param.kind == param.KEYWORD_ONLY and last_kind in (param.POSITIONAL_OR_KEYWORD,
++                                                              param.POSITIONAL_ONLY,
++                                                              None):
++            # PEP-3102: Separator for Keyword Only Parameter: *
++            args.append('*')
++
++        arg = StringIO()
++        if param.kind == param.VAR_POSITIONAL:
++            arg.write('*' + param.name)
++        elif param.kind == param.VAR_KEYWORD:
++            arg.write('**' + param.name)
++        else:
++            arg.write(param.name)
++
++        if show_annotation and param.annotation is not param.empty:
++            arg.write(': ')
++            arg.write(stringify_annotation(param.annotation))
++        if param.default is not param.empty:
++            if show_annotation and param.annotation is not param.empty:
++                arg.write(' = ')
++            else:
++                arg.write('=')
++            arg.write(object_description(param.default))
++
++        args.append(arg.getvalue())
++        last_kind = param.kind
++
++    if last_kind == Parameter.POSITIONAL_ONLY:
++        # PEP-570: Separator for Positional Only Parameter: /
++        args.append('/')
++
++    if (sig.return_annotation is Parameter.empty or
++            show_annotation is False or
++            show_return_annotation is False):
++        return '(%s)' % ', '.join(args)
++    else:
++        annotation = stringify_annotation(sig.return_annotation)
++        return '(%s) -> %s' % (', '.join(args), annotation)
++
++
++def signature_from_str(signature: str) -> inspect.Signature:
++    """Create a Signature object from string."""
++    module = ast.parse('def func' + signature + ': pass')
++    definition = cast(ast.FunctionDef, module.body[0])  # type: ignore
++
++    # parameters
++    args = definition.args
++    params = []
++
++    if hasattr(args, "posonlyargs"):
++        for arg in args.posonlyargs:  # type: ignore
++            annotation = ast_unparse(arg.annotation) or Parameter.empty
++            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                    annotation=annotation))
++
++    for i, arg in enumerate(args.args):
++        if len(args.args) - i <= len(args.defaults):
++            default = ast_unparse(args.defaults[-len(args.args) + i])
++        else:
++            default = Parameter.empty
++
++        annotation = ast_unparse(arg.annotation) or Parameter.empty
++        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
++                                default=default, annotation=annotation))
++
++    if args.vararg:
++        annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
++        params.append(Parameter(args.vararg.arg, Parameter.VAR_POSITIONAL,
++                                annotation=annotation))
++
++    for i, arg in enumerate(args.kwonlyargs):
++        default = ast_unparse(args.kw_defaults[i]) or Parameter.empty
++        annotation = ast_unparse(arg.annotation) or Parameter.empty
++        params.append(Parameter(arg.arg, Parameter.KEYWORD_ONLY, default=default,
++                                annotation=annotation))
++
++    if args.kwarg:
++        annotation = ast_unparse(args.kwarg.annotation) or Parameter.empty
++        params.append(Parameter(args.kwarg.arg, Parameter.VAR_KEYWORD,
++                                annotation=annotation))
++
++    return_annotation = ast_unparse(definition.returns) or Parameter.empty
++
++    return inspect.Signature(params, return_annotation=return_annotation)
++
++
++class Signature:
++    """The Signature object represents the call signature of a callable object and
++    its return annotation.
++    """
++
++    empty = inspect.Signature.empty
++
++    def __init__(self, subject: Callable, bound_method: bool = False,
++                 has_retval: bool = True) -> None:
++        warnings.warn('sphinx.util.inspect.Signature() is deprecated',
++                      RemovedInSphinx40Warning, stacklevel=2)
++
++        # check subject is not a built-in class (ex. int, str)
++        if (isinstance(subject, type) and
++                is_builtin_class_method(subject, "__new__") and
++                is_builtin_class_method(subject, "__init__")):
++            raise TypeError("can't compute signature for built-in type {}".format(subject))
++
++        self.subject = subject
++        self.has_retval = has_retval
++        self.partialmethod_with_noargs = False
++
++        try:
++            self.signature = inspect.signature(subject)  # type: Optional[inspect.Signature]
++        except IndexError:
++            # Until python 3.6.4, cpython has been crashed on inspection for
++            # partialmethods not having any arguments.
++            # https://bugs.python.org/issue33009
++            if hasattr(subject, '_partialmethod'):
++                self.signature = None
++                self.partialmethod_with_noargs = True
++            else:
++                raise
++
++        try:
++            self.annotations = typing.get_type_hints(subject)
++        except Exception:
++            # get_type_hints() does not support some kind of objects like partial,
++            # ForwardRef and so on.  For them, it raises an exception. In that case,
++            # we try to build annotations from argspec.
++            self.annotations = {}
++
++        if bound_method:
++            # client gives a hint that the subject is a bound method
++
++            if inspect.ismethod(subject):
++                # inspect.signature already considers the subject is bound method.
++                # So it is not need to skip first argument.
++                self.skip_first_argument = False
++            else:
++                self.skip_first_argument = True
++        else:
++            # inspect.signature recognizes type of method properly without any hints
++            self.skip_first_argument = False
++
++    @property
++    def parameters(self) -> Mapping:
++        if self.partialmethod_with_noargs:
++            return {}
++        else:
++            return self.signature.parameters
++
++    @property
++    def return_annotation(self) -> Any:
++        if self.signature:
++            if self.has_retval:
++                return self.signature.return_annotation
++            else:
++                return Parameter.empty
++        else:
++            return None
++
++    def format_args(self, show_annotation: bool = True) -> str:
++        def get_annotation(param: Parameter) -> Any:
++            if isinstance(param.annotation, str) and param.name in self.annotations:
++                return self.annotations[param.name]
++            else:
++                return param.annotation
++
++        args = []
++        last_kind = None
++        for i, param in enumerate(self.parameters.values()):
++            # skip first argument if subject is bound method
++            if self.skip_first_argument and i == 0:
++                continue
++
++            arg = StringIO()
++
++            # insert '*' between POSITIONAL args and KEYWORD_ONLY args::
++            #     func(a, b, *, c, d):
++            if param.kind == param.KEYWORD_ONLY and last_kind in (param.POSITIONAL_OR_KEYWORD,
++                                                                  param.POSITIONAL_ONLY,
++                                                                  None):
++                args.append('*')
++
++            if param.kind in (param.POSITIONAL_ONLY,
++                              param.POSITIONAL_OR_KEYWORD,
++                              param.KEYWORD_ONLY):
++                arg.write(param.name)
++                if show_annotation and param.annotation is not param.empty:
++                    arg.write(': ')
++                    arg.write(stringify_annotation(get_annotation(param)))
++                if param.default is not param.empty:
++                    if param.annotation is param.empty or show_annotation is False:
++                        arg.write('=')
++                        arg.write(object_description(param.default))
++                    else:
++                        arg.write(' = ')
++                        arg.write(object_description(param.default))
++            elif param.kind == param.VAR_POSITIONAL:
++                arg.write('*')
++                arg.write(param.name)
++                if show_annotation and param.annotation is not param.empty:
++                    arg.write(': ')
++                    arg.write(stringify_annotation(get_annotation(param)))
++            elif param.kind == param.VAR_KEYWORD:
++                arg.write('**')
++                arg.write(param.name)
++                if show_annotation and param.annotation is not param.empty:
++                    arg.write(': ')
++                    arg.write(stringify_annotation(get_annotation(param)))
++
++            args.append(arg.getvalue())
++            last_kind = param.kind
++
++        if self.return_annotation is Parameter.empty or show_annotation is False:
++            return '(%s)' % ', '.join(args)
++        else:
++            if 'return' in self.annotations:
++                annotation = stringify_annotation(self.annotations['return'])
++            else:
++                annotation = stringify_annotation(self.return_annotation)
++
++            return '(%s) -> %s' % (', '.join(args), annotation)
++
++    def format_annotation(self, annotation: Any) -> str:
++        """Return formatted representation of a type annotation."""
++        return stringify_annotation(annotation)
++
++    def format_annotation_new(self, annotation: Any) -> str:
++        """format_annotation() for py37+"""
++        return stringify_annotation(annotation)
++
++    def format_annotation_old(self, annotation: Any) -> str:
++        """format_annotation() for py36 or below"""
++        return stringify_annotation(annotation)
++
++
++def getdoc(obj: Any, attrgetter: Callable = safe_getattr,
++           allow_inherited: bool = False, cls: Any = None, name: str = None) -> str:
++    """Get the docstring for the object.
++
++    This tries to obtain the docstring for some kind of objects additionally:
++
++    * partial functions
++    * inherited docstring
++    * inherited decorated methods
++    """
++    doc = attrgetter(obj, '__doc__', None)
++    if ispartial(obj) and doc == obj.__class__.__doc__:
++        return getdoc(obj.func)
++    elif doc is None and allow_inherited:
++        doc = inspect.getdoc(obj)
++
++        if doc is None and cls:
++            # inspect.getdoc() does not support some kind of inherited and decorated methods.
++            # This tries to obtain the docstring from super classes.
++            for basecls in getattr(cls, '__mro__', []):
++                meth = safe_getattr(basecls, name, None)
++                if meth is not None:
++                    doc = inspect.getdoc(meth)
++                    if doc:
++                        break
++
++    return doc
+diff --git a/sphinx/util/inspect.py.bak2 b/sphinx/util/inspect.py.bak2
+new file mode 100644
+index 000000000..15f0d66e2
+--- /dev/null
++++ b/sphinx/util/inspect.py.bak2
+@@ -0,0 +1,734 @@
++"""
++    sphinx.util.inspect
++    ~~~~~~~~~~~~~~~~~~~
++
++    Helpers for inspecting Python modules.
++
++    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.
++    :license: BSD, see LICENSE for details.
++"""
++
++import builtins
++import enum
++import inspect
++import re
++import sys
++import typing
++import warnings
++from functools import partial, partialmethod
++from inspect import (  # NOQA
++    Parameter, isclass, ismethod, ismethoddescriptor
++)
++from io import StringIO
++from typing import Any, Callable, Mapping, List, Optional, Tuple
++from typing import cast
++
++from sphinx.deprecation import RemovedInSphinx40Warning, RemovedInSphinx50Warning
++from sphinx.pycode.ast import ast  # for py35-37
++from sphinx.pycode.ast import unparse as ast_unparse
++from sphinx.util import logging
++from sphinx.util.typing import stringify as stringify_annotation
++
++if sys.version_info > (3, 7):
++    from types import (
++        ClassMethodDescriptorType,
++        MethodDescriptorType,
++        WrapperDescriptorType
++    )
++else:
++    ClassMethodDescriptorType = type(object.__init__)
++    MethodDescriptorType = type(str.join)
++    WrapperDescriptorType = type(dict.__dict__['fromkeys'])
++
++logger = logging.getLogger(__name__)
++
++memory_address_re = re.compile(r' at 0x[0-9a-f]{8,16}(?=>)', re.IGNORECASE)
++
++
++# Copied from the definition of inspect.getfullargspec from Python master,
++# and modified to remove the use of special flags that break decorated
++# callables and bound methods in the name of backwards compatibility. Used
++# under the terms of PSF license v2, which requires the above statement
++# and the following:
++#
++#   Copyright (c) 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009,
++#   2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017 Python Software
++#   Foundation; All Rights Reserved
++def getargspec(func: Callable) -> Any:
++    """Like inspect.getfullargspec but supports bound methods, and wrapped
++    methods."""
++    warnings.warn('sphinx.ext.inspect.getargspec() is deprecated',
++                  RemovedInSphinx50Warning, stacklevel=2)
++    # On 3.5+, signature(int) or similar raises ValueError. On 3.4, it
++    # succeeds with a bogus signature. We want a TypeError uniformly, to
++    # match historical behavior.
++    if (isinstance(func, type) and
++            is_builtin_class_method(func, "__new__") and
++            is_builtin_class_method(func, "__init__")):
++        raise TypeError(
++            "can't compute signature for built-in type {}".format(func))
++
++    sig = inspect.signature(func)
++
++    args = []
++    varargs = None
++    varkw = None
++    kwonlyargs = []
++    defaults = ()
++    annotations = {}
++    defaults = ()
++    kwdefaults = {}
++
++    if sig.return_annotation is not sig.empty:
++        annotations['return'] = sig.return_annotation
++
++    for param in sig.parameters.values():
++        kind = param.kind
++        name = param.name
++
++        if kind is Parameter.POSITIONAL_ONLY:
++            args.append(name)
++        elif kind is Parameter.POSITIONAL_OR_KEYWORD:
++            args.append(name)
++            if param.default is not param.empty:
++                defaults += (param.default,)  # type: ignore
++        elif kind is Parameter.VAR_POSITIONAL:
++            varargs = name
++        elif kind is Parameter.KEYWORD_ONLY:
++            kwonlyargs.append(name)
++            if param.default is not param.empty:
++                kwdefaults[name] = param.default
++        elif kind is Parameter.VAR_KEYWORD:
++            varkw = name
++
++        if param.annotation is not param.empty:
++            annotations[name] = param.annotation
++
++    if not kwdefaults:
++        # compatibility with 'func.__kwdefaults__'
++        kwdefaults = None
++
++    if not defaults:
++        # compatibility with 'func.__defaults__'
++        defaults = None
++
++    return inspect.FullArgSpec(args, varargs, varkw, defaults,
++                               kwonlyargs, kwdefaults, annotations)
++
++
++def unwrap(obj: Any) -> Any:
++    """Get an original object from wrapped object (wrapped functions)."""
++    try:
++        return inspect.unwrap(obj)
++    except ValueError:
++        # might be a mock object
++        return obj
++
++
++def unwrap_all(obj: Any, *, stop: Callable = None) -> Any:
++    """
++    Get an original object from wrapped object (unwrapping partials, wrapped
++    functions, and other decorators).
++    """
++    while True:
++        if stop and stop(obj):
++            return obj
++        elif ispartial(obj):
++            obj = obj.func
++        elif inspect.isroutine(obj) and hasattr(obj, '__wrapped__'):
++            obj = obj.__wrapped__
++        elif isclassmethod(obj):
++            obj = obj.__func__
++        elif isstaticmethod(obj):
++            obj = obj.__func__
++        else:
++            return obj
++
++
++def isenumclass(x: Any) -> bool:
++    """Check if the object is subclass of enum."""
++    return inspect.isclass(x) and issubclass(x, enum.Enum)
++
++
++def isenumattribute(x: Any) -> bool:
++    """Check if the object is attribute of enum."""
++    return isinstance(x, enum.Enum)
++
++
++def unpartial(obj: Any) -> Any:
++    """Get an original object from partial object.
++
++    This returns given object itself if not partial.
++    """
++    while ispartial(obj):
++        obj = obj.func
++
++    return obj
++
++
++def ispartial(obj: Any) -> bool:
++    """Check if the object is partial."""
++    return isinstance(obj, (partial, partialmethod))
++
++
++def isclassmethod(obj: Any) -> bool:
++    """Check if the object is classmethod."""
++    if isinstance(obj, classmethod):
++        return True
++    elif inspect.ismethod(obj) and obj.__self__ is not None and isclass(obj.__self__):
++        return True
++
++    return False
++
++
++def isstaticmethod(obj: Any, cls: Any = None, name: str = None) -> bool:
++    """Check if the object is staticmethod."""
++    if isinstance(obj, staticmethod):
++        return True
++    elif cls and name:
++        # trace __mro__ if the method is defined in parent class
++        #
++        # .. note:: This only works well with new style classes.
++        for basecls in getattr(cls, '__mro__', [cls]):
++            meth = basecls.__dict__.get(name)
++            if meth:
++                if isinstance(meth, staticmethod):
++                    return True
++                else:
++                    return False
++
++    return False
++
++
++def isdescriptor(x: Any) -> bool:
++    """Check if the object is some kind of descriptor."""
++    for item in '__get__', '__set__', '__delete__':
++        if hasattr(safe_getattr(x, item, None), '__call__'):
++            return True
++    return False
++
++
++def isabstractmethod(obj: Any) -> bool:
++    """Check if the object is an abstractmethod."""
++    return safe_getattr(obj, '__isabstractmethod__', False) is True
++
++
++def is_cython_function_or_method(obj: Any) -> bool:
++    """Check if the object is a function or method in cython."""
++    try:
++        return obj.__class__.__name__ == 'cython_function_or_method'
++    except AttributeError:
++        return False
++
++
++def isattributedescriptor(obj: Any) -> bool:
++    """Check if the object is an attribute like descriptor."""
++    if inspect.isdatadescriptor(obj):
++        # data descriptor is kind of attribute
++        return True
++    elif isdescriptor(obj):
++        # non data descriptor
++        unwrapped = unwrap(obj)
++        if isfunction(unwrapped) or isbuiltin(unwrapped) or inspect.ismethod(unwrapped):
++            # attribute must not be either function, builtin and method
++            return False
++        elif is_cython_function_or_method(unwrapped):
++            # attribute must not be either function and method (for cython)
++            return False
++        elif inspect.isclass(unwrapped):
++            # attribute must not be a class
++            return False
++        elif isinstance(unwrapped, (ClassMethodDescriptorType,
++                                    MethodDescriptorType,
++                                    WrapperDescriptorType)):
++            # attribute must not be a method descriptor
++            return False
++        elif type(unwrapped).__name__ == "instancemethod":
++            # attribute must not be an instancemethod (C-API)
++            return False
++        else:
++            return True
++    else:
++        return False
++
++
++def is_singledispatch_function(obj: Any) -> bool:
++    """Check if the object is singledispatch function."""
++    if (inspect.isfunction(obj) and
++            hasattr(obj, 'dispatch') and
++            hasattr(obj, 'register') and
++            obj.dispatch.__module__ == 'functools'):
++        return True
++    else:
++        return False
++
++
++def is_singledispatch_method(obj: Any) -> bool:
++    """Check if the object is singledispatch method."""
++    try:
++        from functools import singledispatchmethod  # type: ignore
++        return isinstance(obj, singledispatchmethod)
++    except ImportError:  # py35-37
++        return False
++
++
++def isfunction(obj: Any) -> bool:
++    """Check if the object is function."""
++    return inspect.isfunction(unwrap_all(obj))
++
++
++def isbuiltin(obj: Any) -> bool:
++    """Check if the object is builtin."""
++    return inspect.isbuiltin(unwrap_all(obj))
++
++
++def isroutine(obj: Any) -> bool:
++    """Check is any kind of function or method."""
++    return inspect.isroutine(unwrap_all(obj))
++
++
++def iscoroutinefunction(obj: Any) -> bool:
++    """Check if the object is coroutine-function."""
++    # unwrap staticmethod, classmethod and partial (except wrappers)
++    obj = unwrap_all(obj, stop=lambda o: hasattr(o, '__wrapped__'))
++    if hasattr(obj, '__code__') and inspect.iscoroutinefunction(obj):
++        # check obj.__code__ because iscoroutinefunction() crashes for custom method-like
++        # objects (see https://github.com/sphinx-doc/sphinx/issues/6605)
++        return True
++    else:
++        return False
++
++
++def isproperty(obj: Any) -> bool:
++    """Check if the object is property."""
++    return isinstance(obj, property)
++
++
++def safe_getattr(obj: Any, name: str, *defargs: Any) -> Any:
++    """A getattr() that turns all exceptions into AttributeErrors."""
++    try:
++        return getattr(obj, name, *defargs)
++    except Exception:
++        # sometimes accessing a property raises an exception (e.g.
++        # NotImplementedError), so let's try to read the attribute directly
++        try:
++            # In case the object does weird things with attribute access
++            # such that accessing `obj.__dict__` may raise an exception
++            return obj.__dict__[name]
++        except Exception:
++            pass
++
++        # this is a catch-all for all the weird things that some modules do
++        # with attribute access
++        if defargs:
++            return defargs[0]
++
++        raise AttributeError(name)
++
++
++def safe_getmembers(object: Any, predicate: Callable[[str], bool] = None,
++                    attr_getter: Callable = safe_getattr) -> List[Tuple[str, Any]]:
++    """A version of inspect.getmembers() that uses safe_getattr()."""
++    warnings.warn('safe_getmembers() is deprecated', RemovedInSphinx40Warning, stacklevel=2)
++
++    results = []  # type: List[Tuple[str, Any]]
++    for key in dir(object):
++        try:
++            value = attr_getter(object, key, None)
++        except AttributeError:
++            continue
++        if not predicate or predicate(value):
++            results.append((key, value))
++    results.sort()
++    return results
++
++
++def object_description(object: Any) -> str:
++    """A repr() implementation that returns text safe to use in reST context."""
++    if isinstance(object, dict):
++        try:
++            sorted_keys = sorted(object)
++        except Exception:
++            pass  # Cannot sort dict keys, fall back to generic repr
++        else:
++            items = ("%s: %s" %
++                     (object_description(key), object_description(object[key]))
++                     for key in sorted_keys)
++            return "{%s}" % ", ".join(items)
++    if isinstance(object, set):
++        try:
++            sorted_values = sorted(object)
++        except TypeError:
++            pass  # Cannot sort set values, fall back to generic repr
++        else:
++            return "{%s}" % ", ".join(object_description(x) for x in sorted_values)
++    if isinstance(object, frozenset):
++        try:
++            sorted_values = sorted(object)
++        except TypeError:
++            pass  # Cannot sort frozenset values, fall back to generic repr
++        else:
++            return "frozenset({%s})" % ", ".join(object_description(x)
++                                                 for x in sorted_values)
++    try:
++        s = repr(object)
++    except Exception:
++        raise ValueError
++    # Strip non-deterministic memory addresses such as
++    # ``<__main__.A at 0x7f68cb685710>``
++    s = memory_address_re.sub('', s)
++    return s.replace('\n', ' ')
++
++
++def is_builtin_class_method(obj: Any, attr_name: str) -> bool:
++    """If attr_name is implemented at builtin class, return True.
++
++        >>> is_builtin_class_method(int, '__init__')
++        True
++
++    Why this function needed? CPython implements int.__init__ by Descriptor
++    but PyPy implements it by pure Python code.
++    """
++    try:
++        mro = inspect.getmro(obj)
++    except AttributeError:
++        # no __mro__, assume the object has no methods as we know them
++        return False
++
++    try:
++        cls = next(c for c in mro if attr_name in safe_getattr(c, '__dict__', {}))
++    except StopIteration:
++        return False
++
++    try:
++        name = safe_getattr(cls, '__name__')
++    except AttributeError:
++        return False
++
++    return getattr(builtins, name, None) is cls
++
++
++def signature(subject: Callable, bound_method: bool = False, follow_wrapped: bool = False
++              ) -> inspect.Signature:
++    """Return a Signature object for the given *subject*.
++
++    :param bound_method: Specify *subject* is a bound method or not
++    :param follow_wrapped: Same as ``inspect.signature()``.
++                           Defaults to ``False`` (get a signature of *subject*).
++    """
++    try:
++        try:
++            signature = inspect.signature(subject, follow_wrapped=follow_wrapped)
++        except ValueError:
++            # follow built-in wrappers up (ex. functools.lru_cache)
++            signature = inspect.signature(subject)
++        parameters = list(signature.parameters.values())
++        return_annotation = signature.return_annotation
++    except IndexError:
++        # Until python 3.6.4, cpython has been crashed on inspection for
++        # partialmethods not having any arguments.
++        # https://bugs.python.org/issue33009
++        if hasattr(subject, '_partialmethod'):
++            parameters = []
++            return_annotation = Parameter.empty
++        else:
++            raise
++
++    try:
++        # Update unresolved annotations using ``get_type_hints()``.
++        annotations = typing.get_type_hints(subject)
++        for i, param in enumerate(parameters):
++            if isinstance(param.annotation, str) and param.name in annotations:
++                parameters[i] = param.replace(annotation=annotations[param.name])
++        if 'return' in annotations:
++            return_annotation = annotations['return']
++    except Exception:
++        # ``get_type_hints()`` does not support some kind of objects like partial,
++        # ForwardRef and so on.
++        pass
++
++    if bound_method:
++        if inspect.ismethod(subject):
++            # ``inspect.signature()`` considers the subject is a bound method and removes
++            # first argument from signature.  Therefore no skips are needed here.
++            pass
++        else:
++            if len(parameters) > 0:
++                parameters.pop(0)
++
++    return inspect.Signature(parameters, return_annotation=return_annotation)
++
++
++def stringify_signature(sig: inspect.Signature, show_annotation: bool = True,
++                        show_return_annotation: bool = True) -> str:
++    """Stringify a Signature object.
++
++    :param show_annotation: Show annotation in result
++    """
++    args = []
++    last_kind = None
++    for param in sig.parameters.values():
++        if param.kind != param.POSITIONAL_ONLY and last_kind == param.POSITIONAL_ONLY:
++            # PEP-570: Separator for Positional Only Parameter: /
++            args.append('/')
++        if param.kind == param.KEYWORD_ONLY and last_kind in (param.POSITIONAL_OR_KEYWORD,
++                                                              param.POSITIONAL_ONLY,
++                                                              None):
++            # PEP-3102: Separator for Keyword Only Parameter: *
++            args.append('*')
++
++        arg = StringIO()
++        if param.kind == param.VAR_POSITIONAL:
++            arg.write('*' + param.name)
++        elif param.kind == param.VAR_KEYWORD:
++            arg.write('**' + param.name)
++        else:
++            arg.write(param.name)
++
++        if show_annotation and param.annotation is not param.empty:
++            arg.write(': ')
++            arg.write(stringify_annotation(param.annotation))
++        if param.default is not param.empty:
++            if show_annotation and param.annotation is not param.empty:
++                arg.write(' = ')
++            else:
++                arg.write('=')
++            arg.write(object_description(param.default))
++
++        args.append(arg.getvalue())
++        last_kind = param.kind
++
++    if last_kind == Parameter.POSITIONAL_ONLY:
++        # PEP-570: Separator for Positional Only Parameter: /
++        args.append('/')
++
++    if (sig.return_annotation is Parameter.empty or
++            show_annotation is False or
++            show_return_annotation is False):
++        return '(%s)' % ', '.join(args)
++    else:
++        annotation = stringify_annotation(sig.return_annotation)
++        return '(%s) -> %s' % (', '.join(args), annotation)
++
++
++def signature_from_str(signature: str) -> inspect.Signature:
++    """Create a Signature object from string."""
++    module = ast.parse('def func' + signature + ': pass')
++    definition = cast(ast.FunctionDef, module.body[0])  # type: ignore
++
++    # parameters
++    args = definition.args
++    params = []
++
++    if hasattr(args, "posonlyargs"):
++        for arg in args.posonlyargs:  # type: ignore
++            annotation = ast_unparse(arg.annotation) or Parameter.empty
++            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
++                                    annotation=annotation))
++
++    for i, arg in enumerate(args.args):
++        if len(args.args) - i <= len(args.defaults):
++            default = ast_unparse(args.defaults[-len(args.args) + i])
++        else:
++            default = Parameter.empty
++
++        annotation = ast_unparse(arg.annotation) or Parameter.empty
++        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
++                                default=default, annotation=annotation))
++
++    if args.vararg:
++        annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
++        params.append(Parameter(args.vararg.arg, Parameter.VAR_POSITIONAL,
++                                annotation=annotation))
++
++    for i, arg in enumerate(args.kwonlyargs):
++        default = ast_unparse(args.kw_defaults[i]) or Parameter.empty
++        annotation = ast_unparse(arg.annotation) or Parameter.empty
++        params.append(Parameter(arg.arg, Parameter.KEYWORD_ONLY, default=default,
++                                annotation=annotation))
++
++    if args.kwarg:
++        annotation = ast_unparse(args.kwarg.annotation) or Parameter.empty
++        params.append(Parameter(args.kwarg.arg, Parameter.VAR_KEYWORD,
++                                annotation=annotation))
++
++    return_annotation = ast_unparse(definition.returns) or Parameter.empty
++
++    return inspect.Signature(params, return_annotation=return_annotation)
++
++
++class Signature:
++    """The Signature object represents the call signature of a callable object and
++    its return annotation.
++    """
++
++    empty = inspect.Signature.empty
++
++    def __init__(self, subject: Callable, bound_method: bool = False,
++                 has_retval: bool = True) -> None:
++        warnings.warn('sphinx.util.inspect.Signature() is deprecated',
++                      RemovedInSphinx40Warning, stacklevel=2)
++
++        # check subject is not a built-in class (ex. int, str)
++        if (isinstance(subject, type) and
++                is_builtin_class_method(subject, "__new__") and
++                is_builtin_class_method(subject, "__init__")):
++            raise TypeError("can't compute signature for built-in type {}".format(subject))
++
++        self.subject = subject
++        self.has_retval = has_retval
++        self.partialmethod_with_noargs = False
++
++        try:
++            self.signature = inspect.signature(subject)  # type: Optional[inspect.Signature]
++        except IndexError:
++            # Until python 3.6.4, cpython has been crashed on inspection for
++            # partialmethods not having any arguments.
++            # https://bugs.python.org/issue33009
++            if hasattr(subject, '_partialmethod'):
++                self.signature = None
++                self.partialmethod_with_noargs = True
++            else:
++                raise
++
++        try:
++            self.annotations = typing.get_type_hints(subject)
++        except Exception:
++            # get_type_hints() does not support some kind of objects like partial,
++            # ForwardRef and so on.  For them, it raises an exception. In that case,
++            # we try to build annotations from argspec.
++            self.annotations = {}
++
++        if bound_method:
++            # client gives a hint that the subject is a bound method
++
++            if inspect.ismethod(subject):
++                # inspect.signature already considers the subject is bound method.
++                # So it is not need to skip first argument.
++                self.skip_first_argument = False
++            else:
++                self.skip_first_argument = True
++        else:
++            # inspect.signature recognizes type of method properly without any hints
++            self.skip_first_argument = False
++
++    @property
++    def parameters(self) -> Mapping:
++        if self.partialmethod_with_noargs:
++            return {}
++        else:
++            return self.signature.parameters
++
++    @property
++    def return_annotation(self) -> Any:
++        if self.signature:
++            if self.has_retval:
++                return self.signature.return_annotation
++            else:
++                return Parameter.empty
++        else:
++            return None
++
++    def format_args(self, show_annotation: bool = True) -> str:
++        def get_annotation(param: Parameter) -> Any:
++            if isinstance(param.annotation, str) and param.name in self.annotations:
++                return self.annotations[param.name]
++            else:
++                return param.annotation
++
++        args = []
++        last_kind = None
++        for i, param in enumerate(self.parameters.values()):
++            # skip first argument if subject is bound method
++            if self.skip_first_argument and i == 0:
++                continue
++
++            arg = StringIO()
++
++            # insert '*' between POSITIONAL args and KEYWORD_ONLY args::
++            #     func(a, b, *, c, d):
++            if param.kind == param.KEYWORD_ONLY and last_kind in (param.POSITIONAL_OR_KEYWORD,
++                                                                  param.POSITIONAL_ONLY,
++                                                                  None):
++                args.append('*')
++
++            if param.kind in (param.POSITIONAL_ONLY,
++                              param.POSITIONAL_OR_KEYWORD,
++                              param.KEYWORD_ONLY):
++                arg.write(param.name)
++                if show_annotation and param.annotation is not param.empty:
++                    arg.write(': ')
++                    arg.write(stringify_annotation(get_annotation(param)))
++                if param.default is not param.empty:
++                    if param.annotation is param.empty or show_annotation is False:
++                        arg.write('=')
++                        arg.write(object_description(param.default))
++                    else:
++                        arg.write(' = ')
++                        arg.write(object_description(param.default))
++            elif param.kind == param.VAR_POSITIONAL:
++                arg.write('*')
++                arg.write(param.name)
++                if show_annotation and param.annotation is not param.empty:
++                    arg.write(': ')
++                    arg.write(stringify_annotation(get_annotation(param)))
++            elif param.kind == param.VAR_KEYWORD:
++                arg.write('**')
++                arg.write(param.name)
++                if show_annotation and param.annotation is not param.empty:
++                    arg.write(': ')
++                    arg.write(stringify_annotation(get_annotation(param)))
++
++            args.append(arg.getvalue())
++            last_kind = param.kind
++
++        if self.return_annotation is Parameter.empty or show_annotation is False:
++            return '(%s)' % ', '.join(args)
++        else:
++            if 'return' in self.annotations:
++                annotation = stringify_annotation(self.annotations['return'])
++            else:
++                annotation = stringify_annotation(self.return_annotation)
++
++            return '(%s) -> %s' % (', '.join(args), annotation)
++
++    def format_annotation(self, annotation: Any) -> str:
++        """Return formatted representation of a type annotation."""
++        return stringify_annotation(annotation)
++
++    def format_annotation_new(self, annotation: Any) -> str:
++        """format_annotation() for py37+"""
++        return stringify_annotation(annotation)
++
++    def format_annotation_old(self, annotation: Any) -> str:
++        """format_annotation() for py36 or below"""
++        return stringify_annotation(annotation)
++
++
++def getdoc(obj: Any, attrgetter: Callable = safe_getattr,
++           allow_inherited: bool = False, cls: Any = None, name: str = None) -> str:
++    """Get the docstring for the object.
++
++    This tries to obtain the docstring for some kind of objects additionally:
++
++    * partial functions
++    * inherited docstring
++    * inherited decorated methods
++    """
++    doc = attrgetter(obj, '__doc__', None)
++    if ispartial(obj) and doc == obj.__class__.__doc__:
++        return getdoc(obj.func)
++    elif doc is None and allow_inherited:
++        doc = inspect.getdoc(obj)
++
++        if doc is None and cls:
++            # inspect.getdoc() does not support some kind of inherited and decorated methods.
++            # This tries to obtain the docstring from super classes.
++            for basecls in getattr(cls, '__mro__', []):
++                meth = safe_getattr(basecls, name, None)
++                if meth is not None:
++                    doc = inspect.getdoc(meth)
++                    if doc:
++                        break
++
++    return doc
+diff --git a/test_ast_parse.py b/test_ast_parse.py
+new file mode 100644
+index 000000000..2a69adfe6
+--- /dev/null
++++ b/test_ast_parse.py
+@@ -0,0 +1,34 @@
++"""Test script to check what the AST looks like."""
++import sys
++import ast
++sys.path.insert(0, '/testbed')
++
++from sphinx.pycode.ast import unparse as ast_unparse
++
++# Test the signature from the bug report
++code = 'def func(a, b=0, /, c=1): pass'
++module = ast.parse(code)
++
++print(f"Parsing: {code}")
++print(f"\nAST dump:")
++print(ast.dump(module, indent=2))
++
++definition = module.body[0]
++args = definition.args
++
++print(f"\n\nargs.posonlyargs: {args.posonlyargs}")
++for i, arg in enumerate(args.posonlyargs):
++    print(f"  arg {i}: {arg.arg}")
++    print(f"    annotation: {ast.dump(arg.annotation)}")
++    print(f"    annotation unparsed: {ast_unparse(arg.annotation)}")
++
++print(f"\nargs.args: {args.args}")
++for i, arg in enumerate(args.args):
++    print(f"  arg {i}: {arg.arg}")
++    print(f"    annotation: {ast.dump(arg.annotation)}")
++    print(f"    annotation unparsed: {ast_unparse(arg.annotation)}")
++
++print(f"\nargs.defaults: {args.defaults}")
++for i, default in enumerate(args.defaults):
++    print(f"  default {i}: {ast.dump(default)}")
++    print(f"    unparsed: {ast_unparse(default)}")
+diff --git a/test_ast_parse2.py b/test_ast_parse2.py
+new file mode 100644
+index 000000000..5992c0bae
+--- /dev/null
++++ b/test_ast_parse2.py
+@@ -0,0 +1,26 @@
++"""Test script to understand how defaults should be assigned."""
++import sys
++import ast
++sys.path.insert(0, '/testbed')
++
++from sphinx.pycode.ast import unparse as ast_unparse
++
++# Test different signatures
++test_cases = [
++    'def func(a, b=0, /, c=1): pass',
++    'def func(a=0, b=1, /): pass',
++    'def func(a=0, /, b=1): pass',
++]
++
++for code in test_cases:
++    print(f"\n{'='*60}")
++    print(f"Parsing: {code}")
++    module = ast.parse(code)
++    definition = module.body[0]
++    args = definition.args
++    
++    print(f"posonlyargs: {[arg.arg for arg in args.posonlyargs]}")
++    print(f"args: {[arg.arg for arg in args.args]}")
++    print(f"defaults: {[ast_unparse(d) for d in args.defaults]}")
++    print(f"kwonlyargs: {[arg.arg for arg in args.kwonlyargs]}")
++    print(f"kw_defaults: {[ast_unparse(d) for d in args.kw_defaults]}")
+diff --git a/test_defaults_detailed.py b/test_defaults_detailed.py
+new file mode 100644
+index 000000000..3f450a836
+--- /dev/null
++++ b/test_defaults_detailed.py
+@@ -0,0 +1,52 @@
++"""Test to understand the exact order of defaults in Python AST."""
++import ast
++
++def analyze_signature(code):
++    module = ast.parse(code)
++    definition = module.body[0]
++    args = definition.args
++    
++    posonly = [arg.arg for arg in args.posonlyargs]
++    regular = [arg.arg for arg in args.args]
++    defaults = [ast.literal_eval(d) if isinstance(d, ast.Constant) else None for d in args.defaults]
++    
++    print(f"Code: {code}")
++    print(f"  posonlyargs: {posonly}")
++    print(f"  args: {regular}")
++    print(f"  defaults: {defaults}")
++    
++    # Analyze which parameter gets which default
++    # In Python, defaults are assigned from right to left
++    # For parameters without defaults, they come first
++    # For parameters with defaults, they come after
++    
++    # Count parameters without defaults
++    num_without_defaults = max(0, len(posonly) + len(regular) - len(defaults))
++    
++    # Parameters with defaults
++    params_with_defaults = (posonly + regular)[num_without_defaults:]
++    
++    print(f"  num_without_defaults: {num_without_defaults}")
++    print(f"  params_with_defaults: {params_with_defaults}")
++    
++    # Assign defaults from right to left
++    for i, param in enumerate(params_with_defaults):
++        default_idx = len(defaults) - 1 - i
++        if default_idx >= 0:
++            print(f"    {param} gets default[{default_idx}] = {defaults[default_idx]}")
++        else:
++            print(f"    {param} has no default")
++    
++    print()
++
++# Test cases
++test_cases = [
++    'def func(a, b=0, /, c=1): pass',
++    'def func(a=0, b=1, /): pass',
++    'def func(a=0, /, b=1): pass',
++    'def func(a, b, /, c=1): pass',
++    'def func(a, /, b, c=1): pass',
++]
++
++for test_case in test_cases:
++    analyze_signature(test_case)
+diff --git a/test_defaults_logic.py b/test_defaults_logic.py
+new file mode 100644
+index 000000000..4bbf4cb92
+--- /dev/null
++++ b/test_defaults_logic.py
+@@ -0,0 +1,67 @@
++"""Test to understand the exact logic for assigning defaults."""
++import ast
++
++def analyze_defaults(code):
++    module = ast.parse(code)
++    definition = module.body[0]
++    args = definition.args
++    
++    posonly = [arg.arg for arg in args.posonlyargs]
++    regular = [arg.arg for arg in args.args]
++    defaults = [ast.literal_eval(d) if isinstance(d, ast.Constant) else None for d in args.defaults]
++    
++    print(f"Code: {code}")
++    print(f"  posonly: {posonly}")
++    print(f"  regular: {regular}")
++    print(f"  defaults: {defaults}")
++    
++    # Total parameters
++    total_params = len(posonly) + len(regular)
++    
++    # Parameters without defaults come first
++    # Parameters with defaults come after
++    num_without_defaults = max(0, total_params - len(defaults))
++    
++    # All parameters in order
++    all_params = posonly + regular
++    
++    # Parameters with defaults (from left to right)
++    params_with_defaults = all_params[num_without_defaults:]
++    
++    print(f"  total_params: {total_params}")
++    print(f"  num_without_defaults: {num_without_defaults}")
++    print(f"  params_with_defaults: {params_with_defaults}")
++    
++    # Defaults are assigned from right to left
++    # So the first parameter with a default gets the last item in defaults
++    # The second parameter with a default gets the second-to-last item in defaults
++    # etc.
++    
++    for i, param in enumerate(params_with_defaults):
++        default_idx = len(defaults) - 1 - i
++        if default_idx >= 0:
++            print(f"    {param} gets defaults[{default_idx}] = {defaults[default_idx]}")
++        else:
++            print(f"    {param} has no default")
++    
++    print()
++
++# Test cases
++test_cases = [
++    'def func(a, b=0, /, c=1): pass',
++    'def func(a=0, b=1, /): pass',
++    'def func(a=0, /, b=1): pass',
++]
++
++for test_case in test_cases:
++    analyze_defaults(test_case)
++    
++    # Verify with actual Python
++    exec(test_case)
++    import inspect
++    sig = inspect.signature(locals()['func'])
++    print(f"  Verification:")
++    for name, param in sig.parameters.items():
++        if param.default != param.empty:
++            print(f"    {name} = {param.default}")
++    print()
+diff --git a/test_defaults_order.py b/test_defaults_order.py
+new file mode 100644
+index 000000000..740fb1736
+--- /dev/null
++++ b/test_defaults_order.py
+@@ -0,0 +1,43 @@
++"""Test to understand the order of defaults in Python AST."""
++import ast
++
++# According to Python docs, defaults are assigned from right to left
++# For: def func(a, b=0, /, c=1): pass
++# defaults = [0, 1] where:
++#   - 0 is the default for b (last positional-only arg)
++#   - 1 is the default for c (last positional-or-keyword arg)
++
++# For: def func(a=0, b=1, /): pass
++# defaults = [0, 1] where:
++#   - 0 is the default for a (last positional-only arg)
++#   - 1 is the default for b (second-to-last positional-only arg)
++
++# For: def func(a=0, /, b=1): pass
++# defaults = [0, 1] where:
++#   - 0 is the default for a (only positional-only arg)
++#   - 1 is the default for b (only positional-or-keyword arg)
++
++test_cases = [
++    ('def func(a, b=0, /, c=1): pass', ['a', 'b'], ['c'], [0, 1]),
++    ('def func(a=0, b=1, /): pass', ['a', 'b'], [], [0, 1]),
++    ('def func(a=0, /, b=1): pass', ['a'], ['b'], [0, 1]),
++    ('def func(a, b, /, c=1): pass', ['a', 'b'], ['c'], [1]),
++    ('def func(a=0, b, /): pass', ['a', 'b'], [], [0]),
++]
++
++for code, expected_posonly, expected_args, expected_defaults in test_cases:
++    module = ast.parse(code)
++    definition = module.body[0]
++    args = definition.args
++    
++    posonly = [arg.arg for arg in args.posonlyargs]
++    regular = [arg.arg for arg in args.args]
++    defaults = [ast.literal_eval(d) if isinstance(d, ast.Constant) else None for d in args.defaults]
++    
++    match = posonly == expected_posonly and regular == expected_args and defaults == expected_defaults
++    status = "✓" if match else "✗"
++    
++    print(f"{status} {code}")
++    print(f"  posonly: {posonly} (expected: {expected_posonly})")
++    print(f"  args: {regular} (expected: {expected_args})")
++    print(f"  defaults: {defaults} (expected: {expected_defaults})")
+diff --git a/test_defaults_order2.py b/test_defaults_order2.py
+new file mode 100644
+index 000000000..fdbdaf2dc
+--- /dev/null
++++ b/test_defaults_order2.py
+@@ -0,0 +1,65 @@
++"""Test to understand the exact order of defaults."""
++import ast
++
++def analyze_defaults(code):
++    module = ast.parse(code)
++    definition = module.body[0]
++    args = definition.args
++    
++    posonly = [arg.arg for arg in args.posonlyargs]
++    regular = [arg.arg for arg in args.args]
++    defaults = [ast.literal_eval(d) if isinstance(d, ast.Constant) else None for d in args.defaults]
++    
++    print(f"Code: {code}")
++    print(f"  posonly: {posonly}")
++    print(f"  regular: {regular}")
++    print(f"  defaults: {defaults}")
++    
++    # Count how many parameters have defaults
++    # In Python, parameters without defaults come first, then parameters with defaults
++    # So we need to find where the defaults start
++    
++    # Total parameters
++    total_params = len(posonly) + len(regular)
++    
++    # The number of parameters without defaults is: max(0, total_params - len(defaults))
++    num_without_defaults = max(0, total_params - len(defaults))
++    
++    # Parameters with defaults (from left to right)
++    params_with_defaults = (posonly + regular)[num_without_defaults:]
++    
++    print(f"  num_without_defaults: {num_without_defaults}")
++    print(f"  params_with_defaults: {params_with_defaults}")
++    
++    # Now, the defaults should be assigned in the order they appear
++    # So the first parameter with a default gets defaults[0]
++    # The second parameter with a default gets defaults[1]
++    # etc.
++    
++    for i, param in enumerate(params_with_defaults):
++        if i < len(defaults):
++            print(f"    {param} gets defaults[{i}] = {defaults[i]}")
++        else:
++            print(f"    {param} has no default")
++    
++    print()
++
++# Test cases
++test_cases = [
++    'def func(a, b=0, /, c=1): pass',
++    'def func(a=0, b=1, /): pass',
++    'def func(a=0, /, b=1): pass',
++]
++
++for test_case in test_cases:
++    analyze_defaults(test_case)
++    
++    # Verify with actual Python
++    exec(test_case)
++    import inspect
++    sig = inspect.signature(locals()['func'])
++    print(f"  Verification:")
++    for name, param in sig.parameters.items():
++        if param.default != param.empty:
++            print(f"    {name} = {param.default}")
++    print()
+diff --git a/test_fix_logic.py b/test_fix_logic.py
+new file mode 100644
+index 000000000..ff1bb5916
+--- /dev/null
++++ b/test_fix_logic.py
+@@ -0,0 +1,67 @@
++"""Test the fix logic."""
++import ast
++
++def get_default_for_posonly(posonly_index, posonlyargs, args, defaults):
++    """Get the default value for a positional-only parameter."""
++    total_params = len(posonlyargs) + len(args)
++    num_with_defaults = min(total_params, len(defaults))
++    num_without_defaults = total_params - num_with_defaults
++    
++    # Find which positional-only parameters have defaults
++    # Parameters without defaults come first, then parameters with defaults
++    # So we need to find how many positional-only parameters don't have defaults
++    
++    # The number of positional-only parameters without defaults is:
++    # max(0, len(posonlyargs) - (num_with_defaults - len(args)))
++    # But this is not quite right...
++    
++    # Actually, it's simpler: the defaults are assigned in order
++    # So we need to find the index of the first positional-only parameter with a default
++    
++    # The first num_without_defaults parameters don't have defaults
++    # The remaining parameters have defaults
++    
++    # For positional-only parameters, the index in the "params with defaults" list is:
++    # posonly_index - (len(posonlyargs) - num_posonly_with_defaults)
++    
++    # But we don't know num_posonly_with_defaults yet...
++    
++    # Let me think differently. The defaults are assigned in order to all parameters
++    # So the first num_without_defaults parameters get Parameter.empty
++    # The remaining parameters get defaults[0], defaults[1], etc.
++    
++    # For a positional-only parameter at index i:
++    # If i < num_without_defaults, it has no default
++    # Otherwise, it gets defaults[i - num_without_defaults]
++    
++    if posonly_index < num_without_defaults:
++        return None  # No default
++    else:
++        default_index = posonly_index - num_without_defaults
++        if default_index < len(defaults):
++            return defaults[default_index]
++        else:
++            return None  # No default
++
++# Test the logic
++test_cases = [
++    ('def func(a, b=0, /, c=1): pass', 0, None),  # a has no default
++    ('def func(a, b=0, /, c=1): pass', 1, 0),     # b has default 0
++    ('def func(a=0, b=1, /): pass', 0, 0),        # a has default 0
++    ('def func(a=0, b=1, /): pass', 1, 1),        # b has default 1
++    ('def func(a=0, /, b=1): pass', 0, 0),        # a has default 0
++]
++
++for code, posonly_index, expected_default in test_cases:
++    module = ast.parse(code)
++    definition = module.body[0]
++    args = definition.args
++    
++    posonlyargs = args.posonlyargs
++    args_list = args.args
++    defaults = [ast.literal_eval(d) if isinstance(d, ast.Constant) else None for d in args.defaults]
++    
++    actual_default = get_default_for_posonly(posonly_index, posonlyargs, args_list, defaults)
++    
++    status = "✓" if actual_default == expected_default else "✗"
++    print(f"{status} {code} - posonlyargs[{posonly_index}] = {actual_default} (expected: {expected_default})")
+diff --git a/test_positional_only_default.py b/test_positional_only_default.py
+new file mode 100644
+index 000000000..f43a97764
+--- /dev/null
++++ b/test_positional_only_default.py
+@@ -0,0 +1,91 @@
++"""Test script to reproduce the positional-only argument default value issue."""
++import sys
++import os
++
++# Add testbed to path
++sys.path.insert(0, '/testbed')
++
++from sphinx.testing.util import assert_node
++from sphinx.addnodes import desc_parameterlist, desc_parameter, desc_sig_name, desc_sig_operator
++from docutils import nodes
++from sphinx.testing import restructuredtext
++
++def test_positional_only_with_default(app):
++    """Test that default values for positional-only parameters are displayed."""
++    
++    # Test case from the bug report
++    text = ".. py:function:: foo(a, b=0, /, c=1)"
++    doctree = restructuredtext.parse(app, text)
++    
++    print("\n=== Testing: foo(a, b=0, /, c=1) ===")
++    print("\nFull doctree:")
++    print(doctree.astext())
++    
++    # Check the signature
++    signature = doctree[1][0][1]  # desc_signature
++    print("\nSignature node:")
++    print(signature.astext())
++    
++    # Print all children of the signature
++    print("\nSignature children:")
++    for i, child in enumerate(signature.children):
++        print(f"  {i}: {child.__class__.__name__} = {child}")
++        if hasattr(child, 'children'):
++            for j, subchild in enumerate(child.children):
++                print(f"    {j}: {subchild.__class__.__name__} = {subchild}")
++                if hasattr(subchild, 'children'):
++                    for k, subsubchild in enumerate(subchild.children):
++                        print(f"      {k}: {subsubchild.__class__.__name__} = {subsubchild}")
++                        if hasattr(subsubchild, 'children'):
++                            for l, subsubsubchild in enumerate(subsubchild.children):
++                                print(f"        {l}: {subsubsubchild.__class__.__name__} = {subsubsubchild}")
++    
++    # Check if default values are present
++    found_default_b = False
++    found_default_c = False
++    
++    for node in signature.traverse(lambda n: n.__class__.__name__ == 'inline'):
++        if 'default_value' in node.get('classes', []):
++            print(f"\nFound default value node: {node.astext()}")
++            if '0' in node.astext():
++                found_default_b = True
++            if '1' in node.astext():
++                found_default_c = True
++    
++    print(f"\nFound default for b: {found_default_b}")
++    print(f"Found default for c: {found_default_c}")
++    
++    if not found_default_b:
++        print("\nERROR: Default value for b is missing!")
++    if not found_default_c:
++        print("\nERROR: Default value for c is missing!")
++    
++    return found_default_b and found_default_c
++
++if __name__ == '__main__':
++    # Create a minimal Sphinx app
++    from sphinx.application import Sphinx
++    import tempfile
++    import shutil
++    
++    tmpdir = tempfile.mkdtemp()
++    
++    try:
++        srcdir = tmpdir + '/src'
++        outdir = tmpdir + '/out'
++        os.makedirs(srcdir)
++        os.makedirs(outdir)
++        
++        confdir = tmpdir + '/conf'
++        os.makedirs(confdir)
++        
++        # Create a minimal conf.py
++        with open(os.path.join(confdir, 'conf.py'), 'w') as f:
++            f.write('')
++        
++        app = Sphinx(srcdir, confdir, outdir, outdir, 'html')
++        success = test_positional_only_with_default(app)
++        sys.exit(0 if success else 1)
++    finally:
++        # Clean up
++        shutil.rmtree(tmpdir)
+diff --git a/test_python_behavior.py b/test_python_behavior.py
+new file mode 100644
+index 000000000..1b0703b61
+--- /dev/null
++++ b/test_python_behavior.py
+@@ -0,0 +1,39 @@
++"""Test actual Python behavior to understand defaults."""
++
++# Test case 1: def func(a, b=0, /, c=1): pass
++# According to Python docs, defaults are assigned from right to left
++# So: b=0 means b's default is 0
++#     c=1 means c's default is 1
++# The defaults list should be [0, 1] where:
++#   - defaults[0] = 0 is for b
++#   - defaults[1] = 1 is for c
++
++# But wait, that doesn't match the AST. Let me check...
++import ast
++
++code = 'def func(a, b=0, /, c=1): pass'
++module = ast.parse(code)
++definition = module.body[0]
++args = definition.args
++
++print(f"Code: {code}")
++print(f"posonlyargs: {[arg.arg for arg in args.posonlyargs]}")
++print(f"args: {[arg.arg for arg in args.args]}")
++print(f"defaults: {[ast.literal_eval(d) for d in args.defaults]}")
++
++# According to Python docs, the defaults are in the order they appear in the function signature
++# But they are assigned from right to left
++# So for: def func(a, b=0, /, c=1): pass
++# The parameters are: a, b, /, c
++# The defaults are: 0 (for b), 1 (for c)
++# So defaults[0] = 0 is for b
++#    defaults[1] = 1 is for c
++
++# But that's not how it works. Let me check the actual Python behavior:
++print("\nTesting actual Python behavior:")
++exec(code)
++import inspect
++sig = inspect.signature(locals()['func'])
++print(f"Signature: {sig}")
++for name, param in sig.parameters.items():
++    print(f"  {name}: default={param.default}, kind={param.kind.name}")
+diff --git a/test_signature_from_str.py b/test_signature_from_str.py
+new file mode 100644
+index 000000000..a4f783290
+--- /dev/null
++++ b/test_signature_from_str.py
+@@ -0,0 +1,19 @@
++"""Test script to check what signature_from_str returns."""
++import sys
++sys.path.insert(0, '/testbed')
++
++from sphinx.util.inspect import signature_from_str
++
++# Test the signature from the bug report
++arglist = "a, b=0, /, c=1"
++sig = signature_from_str('(%s)' % arglist)
++
++print(f"Parsing: {arglist}")
++print(f"\nSignature object: {sig}")
++print(f"\nParameters:")
++for name, param in sig.parameters.items():
++    print(f"  {name}:")
++    print(f"    kind: {param.kind} ({param.kind.name})")
++    print(f"    default: {param.default}")
++    print(f"    empty: {param.empty}")
++    print(f"    default is empty: {param.default is param.empty}")

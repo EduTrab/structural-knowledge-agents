@@ -1,0 +1,56 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..6be159a07 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -80,6 +80,14 @@ class ModuleEntry(NamedTuple):
+     deprecated: bool
+ 
+ 
++class LiteralText(nodes.Text):
++    """Text for literal values in signatures (e.g. ``True`` in ``Literal[True]``).
++
++    Such values are not types, so they must not be converted to cross
++    references (see https://github.com/sphinx-doc/sphinx/issues/9988).
++    """
++
++
+ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xref:
+     """Convert a type string to a cross reference node."""
+     if text == 'None':
+@@ -122,8 +130,13 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Constant):  # type: ignore
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
+-            else:
++            elif node.value is None:
+                 return [nodes.Text(node.value)]
++            else:
++                # the value of a constant is a literal (e.g. ``True`` in
++                # ``Literal[True]``); it is not a type, so it must not be
++                # turned into a cross reference.
++                return [LiteralText(node.value)]
+         elif isinstance(node, ast.Expr):
+             return unparse(node.value)
+         elif isinstance(node, ast.Index):
+@@ -167,7 +180,10 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 if isinstance(node, ast.Ellipsis):
+                     return [addnodes.desc_sig_punctuation('', "...")]
+                 elif isinstance(node, ast.NameConstant):
+-                    return [nodes.Text(node.value)]
++                    if node.value is None:
++                        return [nodes.Text(node.value)]
++                    else:
++                        return [LiteralText(node.value)]
+ 
+             raise SyntaxError  # unsupported syntax
+ 
+@@ -179,7 +195,8 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         tree = ast_parse(annotation)
+         result = unparse(tree)
+         for i, node in enumerate(result):
+-            if isinstance(node, nodes.Text) and node.strip():
++            if isinstance(node, nodes.Text) and node.strip() \
++                    and not isinstance(node, LiteralText):
+                 result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:

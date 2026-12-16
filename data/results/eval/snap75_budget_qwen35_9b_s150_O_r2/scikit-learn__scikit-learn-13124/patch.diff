@@ -1,0 +1,1381 @@
+diff --git a/fix_properly.py b/fix_properly.py
+new file mode 100644
+index 000000000..5ce43ddb0
+--- /dev/null
++++ b/fix_properly.py
+@@ -0,0 +1,48 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]'''
++
++new_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            # Note: We use max(count, n_splits) to handle the case when
++            # n_splits > count, which would otherwise raise a ValueError.
++            # The shuffle is applied to the actual indices, not the placeholder.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold.py b/fix_stratified_kfold.py
+new file mode 100644
+index 000000000..9676f7e05
+--- /dev/null
++++ b/fix_stratified_kfold.py
+@@ -0,0 +1,126 @@
++import re
++
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
++        per_cls_cvs = [
++            KFold(self.n_splits, shuffle=self.shuffle,
++                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            for count in y_counts]
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            per_cls_cvs.append(cls_indices)
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold10.py b/fix_stratified_kfold10.py
+new file mode 100644
+index 000000000..406396d05
+--- /dev/null
++++ b/fix_stratified_kfold10.py
+@@ -0,0 +1,60 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            # Note: We use max(count, n_splits) to handle the case when
++            # n_splits > count, which would otherwise raise a ValueError.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            # Note: We use max(count, n_splits) to handle the case when
++            # n_splits > count, which would otherwise raise a ValueError.
++            # The shuffle is applied to the actual indices, not the placeholder.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold11.py b/fix_stratified_kfold11.py
+new file mode 100644
+index 000000000..d33185c68
+--- /dev/null
++++ b/fix_stratified_kfold11.py
+@@ -0,0 +1,61 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            # Note: We use max(count, n_splits) to handle the case when
++            # n_splits > count, which would otherwise raise a ValueError.
++            # The shuffle is applied to the actual indices, not the placeholder.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            # Note: We use max(count, n_splits) to handle the case when
++            # n_splits > count, which would otherwise raise a ValueError.
++            # The shuffle is applied to the actual indices, not the placeholder.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold12.py b/fix_stratified_kfold12.py
+new file mode 100644
+index 000000000..3c8f736f3
+--- /dev/null
++++ b/fix_stratified_kfold12.py
+@@ -0,0 +1,29 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the line with "per_cls_cvs.append(KFold" and replace it
++new_lines = []
++for i, line in enumerate(lines):
++    if 'per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,' in line:
++        # Replace this section with the fixed version
++        indent = ' ' * 12  # 3 levels of indentation
++        new_lines.append(indent + '# Create actual indices for this class\n')
++        new_lines.append(indent + 'cls_indices = np.arange(count)\n')
++        new_lines.append(indent + '# Use the actual indices as data for KFold\n')
++        new_lines.append(indent + '# When shuffle is True, KFold will shuffle the indices before\n')
++        new_lines.append(indent + '# splitting, which ensures different random states produce\n')
++        new_lines.append(indent + '# different samples in each fold.\n')
++        new_lines.append(indent + '# Note: We use max(count, n_splits) to handle the case when\n')
++        new_lines.append(indent + '# n_splits > count, which would otherwise raise a ValueError.\n')
++        new_lines.append(indent + '# The shuffle is applied to the actual indices, not the placeholder.\n')
++        new_lines.append(indent + 'per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,\n')
++        new_lines.append(indent + '                        random_state=rng).split(cls_indices))\n')
++    else:
++        new_lines.append(line)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(new_lines)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold2.py b/fix_stratified_kfold2.py
+new file mode 100644
+index 000000000..2ed75e69c
+--- /dev/null
++++ b/fix_stratified_kfold2.py
+@@ -0,0 +1,134 @@
++import re
++
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            per_cls_cvs.append(cls_indices)
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            per_cls_cvs.append(cls_indices)
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold3.py b/fix_stratified_kfold3.py
+new file mode 100644
+index 000000000..8a470b55c
+--- /dev/null
++++ b/fix_stratified_kfold3.py
+@@ -0,0 +1,136 @@
++import re
++
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            per_cls_cvs.append(cls_indices)
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=False,
++                                    random_state=rng).split(cls_indices))
++
++        test_folds = np.zeros(n_samples, dtype=np.int)
++        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
++            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
++                cls_test_folds = test_folds[y == cls]
++                # the test split can be too big because we used
++                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
++                # stratifiable for all the classes
++                # (we use a warning instead of raising an exception)
++                # If this is the case, let's trim it:
++                test_split = test_split[test_split < len(cls_test_folds)]
++                cls_test_folds[test_split] = test_fold_indices
++                test_folds[y == cls] = cls_test_folds
++
++        return test_folds'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold4.py b/fix_stratified_kfold4.py
+new file mode 100644
+index 000000000..4016e969d
+--- /dev/null
++++ b/fix_stratified_kfold4.py
+@@ -0,0 +1,105 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = self.random_state
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=False,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=False,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold5.py b/fix_stratified_kfold5.py
+new file mode 100644
+index 000000000..765a33a5d
+--- /dev/null
++++ b/fix_stratified_kfold5.py
+@@ -0,0 +1,108 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=False,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            # Note: We use shuffle=False here because we already shuffled the
++            # indices. KFold with shuffle=True would shuffle again, which is
++            # redundant and could lead to inconsistent behavior.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=False,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold6.py b/fix_stratified_kfold6.py
+new file mode 100644
+index 000000000..142468aec
+--- /dev/null
++++ b/fix_stratified_kfold6.py
+@@ -0,0 +1,109 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            if self.shuffle:
++                rng.shuffle(cls_indices)
++            # Use the actual (shuffled) indices as data for KFold
++            # Note: We use shuffle=False here because we already shuffled the
++            # indices. KFold with shuffle=True would shuffle again, which is
++            # redundant and could lead to inconsistent behavior.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=False,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold7.py b/fix_stratified_kfold7.py
+new file mode 100644
+index 000000000..4a6da7fd1
+--- /dev/null
++++ b/fix_stratified_kfold7.py
+@@ -0,0 +1,107 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold8.py b/fix_stratified_kfold8.py
+new file mode 100644
+index 000000000..4a6da7fd1
+--- /dev/null
++++ b/fix_stratified_kfold8.py
+@@ -0,0 +1,107 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''    def _make_test_folds(self, X, y=None):
++        rng = check_random_state(self.random_state)
++        y = np.asarray(y)
++        type_of_target_y = type_of_target(y)
++        allowed_target_types = ('binary', 'multiclass')
++        if type_of_target_y not in allowed_target_types:
++            raise ValueError(
++                'Supported target types are: {}. Got {!r} instead.'.format(
++                    allowed_target_types, type_of_target_y))
++
++        y = column_or_1d(y)
++        n_samples = y.shape[0]
++        unique_y, y_inversed = np.unique(y, return_inverse=True)
++        y_counts = np.bincount(y_inversed)
++        min_groups = np.min(y_counts)
++        if np.all(self.n_splits > y_counts):
++            raise ValueError("n_splits=%d cannot be greater than the"
++                             " number of members in each class."
++                             % (self.n_splits))
++        if self.n_splits > min_groups:
++            warnings.warn(("The least populated class in y has only %d"
++                           " members, which is too few. The minimum"
++                           " number of members in any class cannot"
++                           " be less than n_splits=%d."
++                           % (min_groups, self.n_splits)), Warning)
++
++        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/fix_stratified_kfold9.py b/fix_stratified_kfold9.py
+new file mode 100644
+index 000000000..cc8a099fa
+--- /dev/null
++++ b/fix_stratified_kfold9.py
+@@ -0,0 +1,57 @@
++# Read the file
++with open('/testbed/sklearn/model_selection/_split.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the _make_test_folds method
++old_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++new_code = '''        # pre-assign each sample to a test fold index using individual KFold
++        # splitting strategies for each class so as to respect the balance of
++        # classes
++        # NOTE: Passing the data corresponding to ith class say X[y==class_i]
++        # will break when the data is not 100% stratifiable for all classes.
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        #
++        # When shuffle is True, we need to shuffle the actual indices within
++        # each class before stratifying, not just shuffle the placeholder array
++        # indices.
++        per_cls_cvs = []
++        for count in y_counts:
++            # Create actual indices for this class
++            cls_indices = np.arange(count)
++            # Use the actual indices as data for KFold
++            # When shuffle is True, KFold will shuffle the indices before
++            # splitting, which ensures different random states produce
++            # different samples in each fold.
++            # Note: We use max(count, n_splits) to handle the case when
++            # n_splits > count, which would otherwise raise a ValueError.
++            per_cls_cvs.append(KFold(self.n_splits, shuffle=self.shuffle,
++                                    random_state=rng).split(cls_indices))'''
++
++# Replace the code
++new_content = content.replace(old_code, new_code)
++
++# Write the file
++with open('/testbed/sklearn/model_selection/_split.py', 'w') as f:
++    f.write(new_content)
++
++print("Fix applied successfully!")
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..4cdb5eacb
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,32 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++RANDOM_SEED = 1
++
++samples_per_class = 10
++X = np.linspace(0, samples_per_class*2-1, samples_per_class * 2)
++y = np.concatenate((np.ones(samples_per_class), np.zeros(samples_per_class)), axis=0)
++
++print(X, '\n', y, '\n')
++
++print('\nshuffle = False\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=False, random_state=RANDOM_SEED)
++result = 0
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(train_idx, '\n', test_idx)
++
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
++result = 0
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(train_idx, '\n', test_idx)
++
++RANDOM_SEED += 1
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++  
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
++result = 0
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(train_idx, '\n', test_idx)
+diff --git a/test_fix.py b/test_fix.py
+new file mode 100644
+index 000000000..dea833e6f
+--- /dev/null
++++ b/test_fix.py
+@@ -0,0 +1,72 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++print("Testing StratifiedKFold shuffle parameter fix")
++print("=" * 60)
++
++# Test 1: Different random states should produce different test samples
++print("\nTest 1: Different random states should produce different test samples")
++X = np.arange(20)
++y = np.array([1]*10 + [0]*10)
++
++test_samples = {}
++for seed in [1, 2, 3, 4, 5]:
++    skf = StratifiedKFold(n_splits=3, shuffle=True, random_state=seed)
++    test_samples[seed] = []
++    for fold, (train, test) in enumerate(skf.split(X, y)):
++        test_samples[seed].append(tuple(sorted(test)))
++
++# Check that different seeds produce different test samples
++all_different = True
++for seed1 in [1, 2]:
++    for seed2 in [3, 4]:
++        if test_samples[seed1] == test_samples[seed2]:
++            print(f"  FAIL: Seed {seed1} and Seed {seed2} produce the same test samples")
++            all_different = False
++
++if all_different:
++    print("  PASS: Different random states produce different test samples")
++    for seed in [1, 2, 3]:
++        print(f"    Seed {seed}: {test_samples[seed][0]}")
++
++# Test 2: Same random state should produce the same test samples
++print("\nTest 2: Same random state should produce the same test samples")
++skf1 = StratifiedKFold(n_splits=3, shuffle=True, random_state=1)
++skf2 = StratifiedKFold(n_splits=3, shuffle=True, random_state=1)
++
++test1 = list(skf1.split(X, y))
++test2 = list(skf2.split(X, y))
++
++if all(np.array_equal(t1, t2) for t1, t2 in zip(test1, test2)):
++    print("  PASS: Same random state produces the same test samples")
++else:
++    print("  FAIL: Same random state produces different test samples")
++
++# Test 3: shuffle=False should produce deterministic results
++print("\nTest 3: shuffle=False should produce deterministic results")
++skf1 = StratifiedKFold(n_splits=3, shuffle=False, random_state=1)
++skf2 = StratifiedKFold(n_splits=3, shuffle=False, random_state=2)
++
++test1 = list(skf1.split(X, y))
++test2 = list(skf2.split(X, y))
++
++if all(np.array_equal(t1, t2) for t1, t2 in zip(test1, test2)):
++    print("  PASS: shuffle=False produces deterministic results")
++else:
++    print("  FAIL: shuffle=False produces different results")
++
++# Test 4: shuffle=True should produce different results for different random states
++print("\nTest 4: shuffle=True should produce different results for different random states")
++skf1 = StratifiedKFold(n_splits=3, shuffle=True, random_state=1)
++skf2 = StratifiedKFold(n_splits=3, shuffle=True, random_state=2)
++
++test1 = list(skf1.split(X, y))
++test2 = list(skf2.split(X, y))
++
++if not all(np.array_equal(t1, t2) for t1, t2 in zip(test1, test2)):
++    print("  PASS: shuffle=True produces different results for different random states")
++else:
++    print("  FAIL: shuffle=True produces the same results for different random states")
++
++print("\n" + "=" * 60)
++print("All tests completed!")

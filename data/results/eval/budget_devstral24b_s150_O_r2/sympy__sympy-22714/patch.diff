@@ -1,0 +1,53 @@
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 73c20334d0..fcd9d590d8 100755
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -23,7 +23,7 @@
+ from sympy.core.add import Add
+ from sympy.core.containers import Tuple
+ from sympy.core.numbers import Float
+-from sympy.core.parameters import global_parameters
++from sympy.core.parameters import global_parameters, evaluate
+ from sympy.simplify import nsimplify, simplify
+ from sympy.geometry.exceptions import GeometryError
+ from sympy.functions.elementary.miscellaneous import sqrt
+@@ -107,7 +107,7 @@ class Point(GeometryEntity):
+     is_Point = True
+ 
+     def __new__(cls, *args, **kwargs):
+-        evaluate = kwargs.get('evaluate', global_parameters.evaluate)
++        _evaluate = kwargs.get('evaluate', global_parameters.evaluate)
+         on_morph = kwargs.get('on_morph', 'ignore')
+ 
+         # unpack into coords
+@@ -117,7 +117,7 @@ def __new__(cls, *args, **kwargs):
+         if isinstance(coords, Point):
+             # even if we're mutating the dimension of a point, we
+             # don't reevaluate its coordinates
+-            evaluate = False
++            _evaluate = False
+             if len(coords) == kwargs.get('dim', len(coords)):
+                 return coords
+ 
+@@ -152,7 +152,11 @@ def __new__(cls, *args, **kwargs):
+                         'warn' or 'ignore'.'''))
+         if any(coords[dim:]):
+             raise ValueError('Nonzero coordinates cannot be removed.')
+-        if any(a.is_number and im(a) for a in coords):
++        # Check for imaginary coordinates with evaluation enabled
++        # to handle the case when evaluate=False
++        with evaluate(True):
++            has_imaginary = any(a.is_number and im(a) != 0 for a in coords)
++        if has_imaginary:
+             raise ValueError('Imaginary coordinates are not permitted.')
+         if not all(isinstance(a, Expr) for a in coords):
+             raise TypeError('Coordinates must be valid SymPy expressions.')
+@@ -162,7 +166,7 @@ def __new__(cls, *args, **kwargs):
+ 
+         # Turn any Floats into rationals and simplify
+         # any expressions before we instantiate
+-        if evaluate:
++        if _evaluate:
+             coords = coords.xreplace({
+                 f: simplify(nsimplify(f, rational=True))
+                  for f in coords.atoms(Float)})

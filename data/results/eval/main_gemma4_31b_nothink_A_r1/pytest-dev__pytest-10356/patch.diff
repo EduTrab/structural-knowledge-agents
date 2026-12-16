@@ -1,0 +1,70 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..c43f37943 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -362,6 +362,16 @@ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+         mark_list = [mark_list]
+     return normalize_mark_list(mark_list)
+ 
++def get_all_unpacked_marks(obj: object) -> Iterable[Mark]:
++    """Obtain all unpacked marks that are stored on an object, including base classes."""
++    if inspect.isclass(obj):
++        marks = []
++        for cls in obj.__mro__:
++            if "pytestmark" in cls.__dict__:
++                marks.extend(get_unpacked_marks(cls))
++        return marks
++    return get_unpacked_marks(obj)
++
+ 
+ def normalize_mark_list(
+     mark_list: Iterable[Union[Mark, MarkDecorator]]
+@@ -386,9 +396,14 @@ def store_mark(obj, mark: Mark) -> None:
+     This is used to implement the Mark declarations/decorators correctly.
+     """
+     assert isinstance(mark, Mark), mark
+-    # Always reassign name to avoid updating pytestmark in a reference that
+-    # was only borrowed.
+-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
++    if inspect.isclass(obj):
++        mark_list = obj.__dict__.get("pytestmark", [])
++    else:
++        mark_list = getattr(obj, "pytestmark", [])
++
++    if not isinstance(mark_list, list):
++        mark_list = [mark_list]
++    obj.pytestmark = [*mark_list, mark]
+ 
+ 
+ # Typing for builtin pytest marks. This is cheating; it gives builtin marks
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 3db877506..50ae605f5 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -63,7 +63,7 @@ from _pytest.fixtures import FuncFixtureInfo
+ from _pytest.main import Session
+ from _pytest.mark import MARK_GEN
+ from _pytest.mark import ParameterSet
+-from _pytest.mark.structures import get_unpacked_marks
++from _pytest.mark.structures import get_unpacked_marks, get_all_unpacked_marks
+ from _pytest.mark.structures import Mark
+ from _pytest.mark.structures import MarkDecorator
+ from _pytest.mark.structures import normalize_mark_list
+@@ -311,7 +311,7 @@ class PyobjMixin(nodes.Node):
+             # XXX evil hack
+             # used to avoid Function marker duplication
+             if self._ALLOW_MARKERS:
+-                self.own_markers.extend(get_unpacked_marks(self.obj))
++                self.own_markers.extend(get_all_unpacked_marks(self.obj))
+                 # This assumes that `obj` is called before there is a chance
+                 # to add custom keys to `self.keywords`, so no fear of overriding.
+                 self.keywords.update((mark.name, mark) for mark in self.own_markers)
+@@ -1714,7 +1714,7 @@ class Function(PyobjMixin, nodes.Item):
+         # Note: when FunctionDefinition is introduced, we should change ``originalname``
+         # to a readonly property that returns FunctionDefinition.name.
+ 
+-        self.own_markers.extend(get_unpacked_marks(self.obj))
++        self.own_markers.extend(get_all_unpacked_marks(self.obj))
+         if callspec:
+             self.callspec = callspec
+             self.own_markers.extend(callspec.marks)

@@ -1,0 +1,42 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..301604164 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,15 +520,33 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # Calculate total parameters and defaults for positional-only and regular args
++    total_params = len(args.posonlyargs) + len(args.args) if hasattr(args, "posonlyargs") else len(args.args)
++    num_defaults = len(args.defaults)
++
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        # Process positional-only parameters with defaults
++        # Defaults are assigned from right to left to all parameters
++        
++        for i, arg in enumerate(args.posonlyargs):
++            # Assign defaults from right to left
++            if i >= total_params - num_defaults:
++                default_idx = i - (total_params - num_defaults)
++                default = ast_unparse(args.defaults[default_idx]) or Parameter.empty
++            else:
++                default = Parameter.empty
++            
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=default, annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++        # Use the global parameter index, not just the index in args
++        param_idx = len(args.posonlyargs) + i
++        # Assign defaults from right to left
++        if param_idx >= total_params - num_defaults:
++            default_idx = param_idx - (total_params - num_defaults)
++            default = ast_unparse(args.defaults[default_idx]) or Parameter.empty
+         else:
+             default = Parameter.empty
+ 

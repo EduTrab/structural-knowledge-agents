@@ -1,0 +1,62 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..6870dc0a0 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,9 +1,12 @@
+ from __future__ import annotations
+ 
++import os
+ import re
++import tempfile
+ from typing import TYPE_CHECKING, Any, cast
+ 
+ from docutils import nodes
++from docutils.io import error_string
+ from docutils.parsers.rst import directives
+ from docutils.parsers.rst.directives.admonitions import BaseAdmonition
+ from docutils.parsers.rst.directives.misc import Class
+@@ -376,7 +379,43 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # Read the source of the included file and emit the "source-read"
++        # event so that extensions can modify the content (e.g. to do
++        # search and replace on it, see #10823).
++        encoding = self.options.get(
++            'encoding', self.env.settings.get('input_encoding'))
++        try:
++            with open(filename, encoding=encoding) as f:
++                content = f.read()
++        except UnicodeError as error:
++            raise self.severe(
++                'Problem with "%s" directive:' % self.name
++                + error_string(error))
++        except OSError as error:
++            raise self.severe(
++                'Problems with "%s" directive '
++                'path:\n%s.' % (self.name, error_string(error)))
++
++        # emit "source-read" event
++        arg = [content]
++        self.env.events.emit('source-read', self.env.docname, arg)
++        if arg[0] == content:
++            return super().run()
++
++        # the content has been modified by a handler, so docutils would
++        # otherwise re-read the original file.  Feed it the modified content
++        # through a temporary file instead.
++        suffix = os.extsep + os.path.splitext(filename)[1]
++        with tempfile.NamedTemporaryFile('w', encoding=encoding,
++                                         suffix=suffix, delete=False) as f:
++            f.write(arg[0])
++            tmp_file = f.name
++        try:
++            self.arguments[0] = tmp_file
++            return super().run()
++        finally:
++            os.unlink(tmp_file)
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

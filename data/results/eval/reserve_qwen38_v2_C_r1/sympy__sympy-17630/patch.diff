@@ -1,0 +1,73 @@
+diff --git a/sympy/matrices/expressions/blockmatrix.py b/sympy/matrices/expressions/blockmatrix.py
+index 95302a05ca..444a4e5631 100755
+--- a/sympy/matrices/expressions/blockmatrix.py
++++ b/sympy/matrices/expressions/blockmatrix.py
+@@ -80,16 +80,43 @@ def __new__(cls, *args, **kwargs):
+         from sympy.matrices.immutable import ImmutableDenseMatrix
+         from sympy.utilities.iterables import is_sequence
+         isMat = lambda i: getattr(i, 'is_Matrix', False)
++        rows = args[0] if args else []
++        if isMat(rows):
++            # rows is a single Matrix of blocks (e.g. the result of
++            # multiplying the blocks of two block matrices); convert
++            # it to a list of rows of blocks.
++            rows = [[rows[i, j] for j in range(rows.shape[1])]
++                    for i in range(rows.shape[0])]
+         if len(args) != 1 or \
+-                not is_sequence(args[0]) or \
+-                len(set([isMat(r) for r in args[0]])) != 1:
++                not is_sequence(rows) or \
++                len(set([isMat(r) for r in rows])) != 1:
+             raise ValueError(filldedent('''
+                 expecting a sequence of 1 or more rows
+                 containing Matrices.'''))
+-        rows = args[0] if args else []
+         if not isMat(rows):
+             if rows and isMat(rows[0]):
+                 rows = [rows]  # rows is not list of lists or []
++            # Replace zero blocks that are not matrices (e.g. the
++            # scalar zero that results from multiplying zero blocks
++            # together) with ZeroMatrix objects of the appropriate
++            # size, inferred from the neighboring blocks in the same
++            # row and column.
++            rows = [list(r) for r in rows]
++            if rows:
++                row_sizes = [None] * len(rows)
++                col_sizes = [None] * len(rows[0])
++                for i, r in enumerate(rows):
++                    for j, block in enumerate(r):
++                        if isMat(block):
++                            row_sizes[i] = block.rows
++                            col_sizes[j] = block.cols
++                for i, r in enumerate(rows):
++                    for j, block in enumerate(r):
++                        if not isMat(block) and block == 0 and \
++                                row_sizes[i] is not None and \
++                                col_sizes[j] is not None:
++                            rows[i][j] = ZeroMatrix(row_sizes[i],
++                                                    col_sizes[j])
+             # regularity check
+             # same number of matrices in each row
+             blocky = ok = len(set([len(r) for r in rows])) == 1
+@@ -164,7 +191,20 @@ def structurally_equal(self, other):
+     def _blockmul(self, other):
+         if (isinstance(other, BlockMatrix) and
+                 self.colblocksizes == other.rowblocksizes):
+-            return BlockMatrix(self.blocks*other.blocks)
++            # The blocks are summed using `+` (rather than by
++            # multiplying the blocks with a regular matrix product)
++            # so that expressions like `ZeroMatrix*ZeroMatrix` remain
++            # ZeroMatrix expressions instead of simplifying to the
++            # scalar zero.
++            blocks = [[None]*other.blockshape[1]
++                      for i in range(self.blockshape[0])]
++            for i in range(self.blockshape[0]):
++                for j in range(other.blockshape[1]):
++                    for k in range(self.blockshape[1]):
++                        term = self.blocks[i, k]*other.blocks[k, j]
++                        blocks[i][j] = term if blocks[i][j] is None \
++                            else blocks[i][j] + term
++            return BlockMatrix(blocks)
+ 
+         return self * other
+ 

@@ -1,0 +1,63 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..e400d2ef3 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -251,23 +251,51 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                try:
++                    val = self._wcs.crval[iworld]
++                except AttributeError:
++                    val = self._wcs.wcs.crval[iworld]
++                world_arrays_new.append(val)
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+-        pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++        pixel_arrays_raw = self._wcs.world_to_pixel_values(*world_arrays_new)
++        pixel_arrays_initial = np.array(pixel_arrays_raw).reshape(self._wcs.pixel_n_dim, -1)
+ 
+-        for ipixel in range(self._wcs.pixel_n_dim):
++        pixel_drop = [ip for ip in range(self._wcs.pixel_n_dim) if ip not in self._pixel_keep]
++        world_drop = [iw for iw in range(self._wcs.world_n_dim) if iw not in self._world_keep]
++
++        if not pixel_drop:
++            pixel_arrays = [pixel_arrays_initial[ip].squeeze() for ip in self._pixel_keep]
++        else:
++            p_initial_dropped = pixel_arrays_initial[pixel_drop, :]
++            p_target_dropped = np.array([self._slices_pixel[ip] for ip in pixel_drop])
++            p_target_dropped = np.broadcast_to(p_target_dropped[:, None], p_initial_dropped.shape)
++
++            try:
++                pc = self._wcs.pc
++            except AttributeError:
++                pc = self._wcs.wcs.pc
++            pc_dd = pc[np.ix_(pixel_drop, world_drop)]
++            diff = p_target_dropped - p_initial_dropped
++            p_int_dropped = np.linalg.solve(pc_dd, diff)
++
++            pc_sd = pc[np.ix_(self._pixel_keep, world_drop)]
++            p_initial_keep = pixel_arrays_initial[self._pixel_keep, :]
++            p_target_keep = p_initial_keep + pc_sd @ p_int_dropped
++
++            pixel_arrays = [p_target_keep[i].squeeze() for i in range(len(self._pixel_keep))]
++
++        for i, ipixel in enumerate(self._pixel_keep):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+-                pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
++                pixel_arrays[i] -= self._slices_pixel[ipixel].start
+ 
+-        # Detect the case of a length 0 array
+         if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
+             return pixel_arrays
+-        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
++
++        pixel = tuple(pixel_arrays)
+         if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+             pixel = pixel[0]
+         return pixel
+-
+     @property
+     def world_axis_object_components(self):
+         return [self._wcs.world_axis_object_components[idx] for idx in self._world_keep]

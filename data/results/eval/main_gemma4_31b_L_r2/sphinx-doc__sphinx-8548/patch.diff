@@ -1,0 +1,60 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..6fcb55c48 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -598,11 +598,29 @@ class Documenter:
+             attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
+                 key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
++                doc_lines = None
+                 if key in attr_docs:
++                    doc_lines = attr_docs[key]
++                elif self.parent and inspect.isclass(self.parent):
++                    for cls in self.parent.__mro__:
++                        if cls is self.parent:
++                            continue
++                        try:
++                            base_modname = getattr(cls, "__module__", None)
++                            if base_modname:
++                                base_analyzer = ModuleAnalyzer.for_module(base_modname)
++                                base_attr_docs = base_analyzer.find_attr_docs()
++                                if (getattr(cls, "__qualname__", cls.__name__), self.objpath[-1]) in base_attr_docs:
++                                    doc_lines = base_attr_docs[(getattr(cls, "__qualname__", cls.__name__), self.objpath[-1])]
++                                    break
++                        except Exception:
++                            continue
++                
++                if doc_lines:
+                     no_docstring = True
+                     # make a copy of docstring for attributes to avoid cache
+                     # the change of autodoc-process-docstring event.
+-                    docstrings = [list(attr_docs[key])]
++                    docstrings = [list(doc_lines)]
+ 
+                     for i, line in enumerate(self.process_doc(docstrings)):
+                         self.add_line(line, sourcename, i)
+@@ -746,7 +764,23 @@ class Documenter:
+                         keep = has_doc or self.options.undoc_members
+                 else:
+                     keep = False
+-            elif (namespace, membername) in attr_docs:
++            is_documented_attr = (namespace, membername) in attr_docs
++            if not is_documented_attr and want_all and inspect.isclass(self.object):
++                for cls in self.object.__mro__:
++                    if cls is self.object:
++                        continue
++                    try:
++                        base_modname = getattr(cls, "__module__", None)
++                        if base_modname:
++                            base_analyzer = ModuleAnalyzer.for_module(base_modname)
++                            base_attr_docs = base_analyzer.find_attr_docs()
++                            if (getattr(cls, "__qualname__", cls.__name__), membername) in base_attr_docs:
++                                is_documented_attr = True
++                                break
++                    except Exception:
++                        continue
++
++            if is_documented_attr:
+                 if want_all and isprivate:
+                     if self.options.private_members is None:
+                         keep = False

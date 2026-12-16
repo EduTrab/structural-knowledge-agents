@@ -1,0 +1,61 @@
+diff --git a/CHANGES b/CHANGES
+index bc932a7d4..52c5ac309 100644
+--- a/CHANGES
++++ b/CHANGES
+@@ -16,6 +16,7 @@ Deprecated
+ Features added
+ --------------
+ 
++* #7066: linkcheck: Check local (non-HTTP) links
+ * #2076: autodoc: Allow overriding of exclude-members in skip-member function
+ * #7849: html: Add :confval:`html_codeblock_linenos_style` to change the style
+   of line numbers for code-blocks
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..2e537f384 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -143,12 +143,27 @@ class CheckExternalLinksBuilder(Builder):
+                 req_url = uri
+                 anchor = None
+ 
++            def check_localuri() -> Tuple[str, str, int]:
++                possible_path = path.join(self.env.srcdir,
++                                          path.dirname(filename), req_url)
++                # drop the fragment from the filename
++                if '#' in possible_path:
++                    possible_path, _ = possible_path.split('#', 1)
++                if path.exists(possible_path):
++                    return 'working', '', 0
++                return 'broken', '', 0
++
+             # handle non-ASCII URIs
+             try:
+                 req_url.encode('ascii')
+             except UnicodeError:
+                 req_url = encode_uri(req_url)
+ 
++            if uri.startswith('mailto:'):
++                return 'working', '', 0
++            elif not uri.startswith(('http:', 'https:')):
++                return check_localuri()
++
+             # Get auth info, if any
+             for pattern, auth_info in self.auth:
+                 if pattern.match(uri):
+@@ -212,8 +227,6 @@ class CheckExternalLinksBuilder(Builder):
+             # check for various conditions without bothering the network
+             if len(uri) == 0 or uri.startswith(('#', 'mailto:', 'ftp:')):
+                 return 'unchecked', '', 0
+-            elif not uri.startswith(('http:', 'https:')):
+-                return 'local', '', 0
+             elif uri in self.good:
+                 return 'working', 'old', 0
+             elif uri in self.broken:
+@@ -243,6 +256,7 @@ class CheckExternalLinksBuilder(Builder):
+             uri, docname, lineno = self.wqueue.get()
+             if uri is None:
+                 break
++            filename = self.env.doc2path(docname, None)
+             status, info, code = check()
+             self.rqueue.put((uri, docname, lineno, status, info, code))
+ 

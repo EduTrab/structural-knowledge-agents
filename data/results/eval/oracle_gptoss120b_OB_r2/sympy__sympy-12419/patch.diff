@@ -1,0 +1,40 @@
+diff --git a/sympy/matrices/expressions/matexpr.py b/sympy/matrices/expressions/matexpr.py
+index b4d759836..c1cfde29b 100755
+--- a/sympy/matrices/expressions/matexpr.py
++++ b/sympy/matrices/expressions/matexpr.py
+@@ -476,10 +476,31 @@ def conjugate(self):
+         return self
+ 
+     def _entry(self, i, j):
+-        if i == j:
+-            return S.One
+-        else:
+-            return S.Zero
++        """Return the ``(i, j)`` entry of an identity matrix.
++
++        The original implementation used a plain Python ``if i == j`` check.
++        When ``i`` and ``j`` are symbolic (e.g. ``Symbol`` objects used by
++        ``Sum``), ``i == j`` returns a SymPy ``Equality`` object rather than a
++        boolean.  In that case the condition is always considered ``False`` and
++        the method incorrectly returned ``0`` for every entry.  This broke
++        expressions such as ``Sum(Sum(Identity(n)[i, j], (i, 0, n-1)), (j, 0,
++        n-1))`` where the total sum of an identity matrix should be ``n``.
++
++        To handle both concrete integer indices and symbolic indices correctly
++        we return ``S.One`` or ``S.Zero`` only when the indices are known to be
++        equal (or unequal).  For the symbolic case we return a ``KroneckerDelta``
++        which evaluates to ``1`` when the indices become equal and ``0``
++        otherwise.  This mirrors the behavior of other matrix classes and
++        allows ``Sum`` and other symbolic operations to work as expected.
++        """
++        from sympy import KroneckerDelta
++
++        # If both are explicit numbers we can decide immediately.
++        if i.is_Number and j.is_Number:
++            return S.One if i == j else S.Zero
++
++        # For symbolic indices return a KroneckerDelta.
++        return KroneckerDelta(i, j)
+ 
+     def _eval_determinant(self):
+         return S.One

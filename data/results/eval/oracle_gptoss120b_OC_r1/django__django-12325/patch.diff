@@ -1,0 +1,33 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 8ea6c05ef9..d259651387 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -201,10 +201,24 @@ class ModelBase(type):
+             if base != new_class and not base._meta.abstract:
+                 continue
+             # Locate OneToOneField instances.
+-            for field in base._meta.local_fields:
+-                if isinstance(field, OneToOneField):
+-                    related = resolve_relation(new_class, field.remote_field.model)
+-                    parent_links[make_model_tuple(related)] = field
++        # Populate ``parent_links`` with the ``OneToOneField`` that links the
++        # child model to its parent. When multiple ``OneToOneField`` objects
++        # refer to the same parent model we must ensure the field marked with
++        # ``parent_link=True`` is selected. Previously the last processed field
++        # overwrote earlier ones, which could cause a regular ``OneToOneField``
++        # to mask the explicit parent link depending on the declaration order,
++        # triggering ``ImproperlyConfigured: Add parent_link=True`` errors.
++        for field in base._meta.local_fields:
++            if isinstance(field, OneToOneField):
++                related = resolve_relation(new_class, field.remote_field.model)
++                key = make_model_tuple(related)
++                existing = parent_links.get(key)
++                if existing is None:
++                    parent_links[key] = field
++                else:
++                    # Prefer the field that has ``parent_link=True``.
++                    if not existing.remote_field.parent_link and field.remote_field.parent_link:
++                        parent_links[key] = field
+ 
+         # Track fields inherited from base models.
+         inherited_attributes = set()

@@ -1,0 +1,30 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..616cdb245 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -651,10 +651,21 @@ class StratifiedKFold(_BaseKFold):
+         # NOTE: Passing the data corresponding to ith class say X[y==class_i]
+         # will break when the data is not 100% stratifiable for all classes.
+         # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
+-        per_cls_cvs = [
+-            KFold(self.n_splits, shuffle=self.shuffle,
+-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
+-            for count in y_counts]
++        per_cls_cvs = []
++        for i, count in enumerate(y_counts):
++            # Create a separate random state for each class
++            # If rng is None, use the global random state
++            # If rng is an integer, use rng + i as the seed
++            # If rng is a RandomState instance, use rng.get_state()[0] + i as the seed
++            if rng is None:
++                rng_seed = np.random.randint(0, 2**32) + i
++            elif isinstance(rng, np.random.RandomState):
++                rng_seed = rng.randint(0, 2**32) + i
++            else:
++                rng_seed = rng + i
++            rng_per_class = check_random_state(rng_seed)
++            kfold = KFold(self.n_splits, shuffle=self.shuffle, random_state=rng_per_class)
++            per_cls_cvs.append(kfold.split(np.zeros(max(count, self.n_splits))))
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):

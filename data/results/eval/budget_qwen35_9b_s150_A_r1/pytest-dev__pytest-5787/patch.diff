@@ -1,0 +1,75 @@
+diff --git a/src/_pytest/reports.py b/src/_pytest/reports.py
+index 4682d5b6e..129fd3d91 100644
+--- a/src/_pytest/reports.py
++++ b/src/_pytest/reports.py
+@@ -11,6 +11,7 @@ from _pytest._code.code import ReprFileLocation
+ from _pytest._code.code import ReprFuncArgs
+ from _pytest._code.code import ReprLocals
+ from _pytest._code.code import ReprTraceback
++from _pytest._code.code import ExceptionChainRepr
+ from _pytest._code.code import TerminalRepr
+ from _pytest.outcomes import skip
+ from _pytest.pathlib import Path
+@@ -178,6 +179,24 @@ class BaseReport:
+ 
+             reprtraceback["reprentries"] = new_entries
+ 
++            # Handle chained exceptions
++            if isinstance(rep.longrepr, ExceptionChainRepr):
++                # Serialize the chain attribute
++                chain = []
++                for element in rep.longrepr.chain:
++                    # element is a tuple of (reprtraceback, reprcrash, descr)
++                    chain.append({
++                        "reprtraceback": element[0].__dict__.copy(),
++                        "reprcrash": element[1].__dict__.copy() if element[1] else None,
++                        "descr": element[2],
++                    })
++                return {
++                    "reprcrash": reprcrash,
++                    "reprtraceback": reprtraceback,
++                    "sections": rep.longrepr.sections,
++                    "chain": chain,
++                }
++
+             return {
+                 "reprcrash": reprcrash,
+                 "reprtraceback": reprtraceback,
+@@ -250,13 +269,31 @@ class BaseReport:
+                     unserialized_entries.append(reprentry)
+                 reprtraceback["reprentries"] = unserialized_entries
+ 
+-                exception_info = ReprExceptionInfo(
+-                    reprtraceback=ReprTraceback(**reprtraceback),
+-                    reprcrash=ReprFileLocation(**reprcrash),
+-                )
++                # Check if this is a chained exception
++                if "chain" in reportdict["longrepr"]:
++                    # Reconstruct ExceptionChainRepr
++                    chain = []
++                    for element_data in reportdict["longrepr"]["chain"]:
++                        reprtraceback_element = ReprTraceback(**element_data["reprtraceback"])
++                        reprcrash_element = (
++                            ReprFileLocation(**element_data["reprcrash"])
++                            if element_data["reprcrash"]
++                            else None
++                        )
++                        chain.append((reprtraceback_element, reprcrash_element, element_data["descr"]))
++                    
++                    exception_info = ExceptionChainRepr(chain)
++                    
++                    for section in reportdict["longrepr"]["sections"]:
++                        exception_info.addsection(*section)
++                else:
++                    exception_info = ReprExceptionInfo(
++                        reprtraceback=ReprTraceback(**reprtraceback),
++                        reprcrash=ReprFileLocation(**reprcrash),
++                    )
+ 
+-                for section in reportdict["longrepr"]["sections"]:
+-                    exception_info.addsection(*section)
++                    for section in reportdict["longrepr"]["sections"]:
++                        exception_info.addsection(*section)
+                 reportdict["longrepr"] = exception_info
+ 
+         return cls(**reportdict)

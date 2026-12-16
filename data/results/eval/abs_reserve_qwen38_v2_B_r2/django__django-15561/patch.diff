@@ -1,0 +1,52 @@
+diff --git a/django/db/backends/sqlite3/schema.py b/django/db/backends/sqlite3/schema.py
+index b3a2f4282b..8cb0f0fd22 100644
+--- a/django/db/backends/sqlite3/schema.py
++++ b/django/db/backends/sqlite3/schema.py
+@@ -417,6 +417,20 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
+                 return
+             self._remake_table(model, delete_field=field)
+ 
++    def _fk_reference(self, field):
++        """
++        Return a hashable representation of the database table/column that a
++        field's foreign key references, or None if the field isn't a foreign
++        key.
++        """
++        if not (field.is_relation and field.remote_field):
++            return None
++        target_field = field.target_field
++        return (
++            field.related_model._meta.db_table,
++            target_field.column if target_field else None,
++        )
++
+     def _alter_field(
+         self,
+         model,
+@@ -447,6 +461,26 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
+                     model._meta.db_table, old_field, new_field, new_type
+                 )
+             )
++        # Skip rebuilding the table if the column's definition hasn't
++        # changed in a way that requires it (e.g. only the choices were
++        # altered), as SQLite can't ALTER such columns in place.
++        if (
++            old_field.column == new_field.column
++            and self.column_sql(model, old_field) == self.column_sql(model, new_field)
++            and old_field.db_index == new_field.db_index
++            and self._fk_reference(old_field) == self._fk_reference(new_field)
++            and (
++                old_field.db_constraint
++                if old_field.remote_field
++                else False
++            )
++            == (
++                new_field.db_constraint
++                if new_field.remote_field
++                else False
++            )
++        ):
++            return
+         # Alter by remaking table
+         self._remake_table(model, alter_field=(old_field, new_field))
+         # Rebuild tables with FKs pointing to this field.

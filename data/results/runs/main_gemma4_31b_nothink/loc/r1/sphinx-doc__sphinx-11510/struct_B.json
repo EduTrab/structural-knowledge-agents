@@ -1,0 +1,52 @@
+{
+  "prompt": "You are given Python source files from a repository and a list of target functions.\nExtract the structure of each target function from the code below. Output ONLY a JSON list, one\nobject per target, in this exact schema:\n\n[{\"id\": \"<file>::<Qualified.name>\", \"params\": [\"...\"], \"calls\": [\"...\"], \"called_by\": [\"<file>::<Qualified.name>\"], \"writes\": [\"...\"]}]\n\nRules:\n- calls: names of the functions or methods it calls (for self.foo() write \"foo\", for mod.bar() write \"mod.bar\").\n- called_by: ids of functions IN THE GIVEN FILES that call it.\n- writes: variables and attributes it assigns (attributes of self as \"self.x\").\n- If the target list is empty, return one object per function or method defined in the files,\n  with only the \"id\" field filled and empty lists elsewhere.\n\nTarget functions:\nsphinx/io.py::SphinxStandaloneReader.read_source\n\nFiles:\n### sphinx/io.py\n```python\n\"\"\"Input/Output files\"\"\"\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING, Any\n\nimport docutils\nfrom docutils import nodes\nfrom docutils.core import Publisher\nfrom docutils.io import FileInput, Input, NullOutput\nfrom docutils.readers import standalone\nfrom docutils.transforms.references import DanglingReferences\nfrom docutils.writers import UnfilteredWriter\n\nfrom sphinx import addnodes\nfrom sphinx.transforms import AutoIndexUpgrader, DoctreeReadEvent, SphinxTransformer\nfrom sphinx.transforms.i18n import (\n    Locale,\n    PreserveTranslatableMessages,\n    RemoveTranslatableInline,\n)\nfrom sphinx.transforms.references import SphinxDomains\nfrom sphinx.util import logging\nfrom sphinx.util.docutils import LoggingReporter\nfrom sphinx.versioning import UIDTransform\n\nif TYPE_CHECKING:\n    from docutils.frontend import Values\n    from docutils.parsers import Parser\n    from docutils.transforms import Transform\n\n    from sphinx.application import Sphinx\n    from sphinx.environment import BuildEnvironment\n\n\nlogger = logging.getLogger(__name__)\n\n\nclass SphinxBaseReader(standalone.Reader):\n    \"\"\"\n    A base class of readers for Sphinx.\n\n    This replaces reporter by Sphinx's on generating document.\n    \"\"\"\n\n    transforms: list[type[Transform]] = []\n\n    def __init__(self, *args: Any, **kwargs: Any) -> None:\n        from sphinx.application import Sphinx\n        if len(args) > 0 and isinstance(args[0], Sphinx):\n            self._app = args[0]\n            self._env = self._app.env\n            args = args[1:]\n\n        super().__init__(*args, **kwargs)\n\n    def setup(self, app: Sphinx) -> None:\n        self._app = app      # hold application object only for compatibility\n        self._env = app.env\n\n    def get_transforms(self) -> list[type[Transform]]:\n        transforms = super().get_transforms() + self.transforms\n\n        # remove transforms which is not needed for Sphinx\n        unused = [DanglingReferences]\n        for transform in unused:\n            if transform in transforms:\n                transforms.remove(transform)\n\n        return transforms\n\n    def new_document(self) -> nodes.document:\n        \"\"\"\n        Creates a new document object which has a special reporter object good\n        for logging.\n        \"\"\"\n        document = super().new_document()\n        document.__class__ = addnodes.document  # replace the class with patched version\n\n        # substitute transformer\n        document.transformer = SphinxTransformer(document)\n        document.transformer.set_environment(self.settings.env)\n\n        # substitute reporter\n        reporter = document.reporter\n        document.reporter = LoggingReporter.from_reporter(reporter)\n\n        return document\n\n\nclass SphinxStandaloneReader(SphinxBaseReader):\n    \"\"\"\n    A basic document reader for Sphinx.\n    \"\"\"\n\n    def setup(self, app: Sphinx) -> None:\n        self.transforms = self.transforms + app.registry.get_transforms()\n        super().setup(app)\n\n    def read(self, source: Input, parser: Parser, settings: Values) -> nodes.document:\n        self.source = source\n        if not self.parser:\n            self.parser = parser\n        self.settings = settings\n        self.input = self.read_source(settings.env)\n        self.parse()\n        return self.document\n\n    def read_source(self, env: BuildEnvironment) -> str:\n        \"\"\"Read content from source and do post-process.\"\"\"\n        content = self.source.read()\n\n        # emit \"source-read\" event\n        arg = [content]\n        env.events.emit('source-read', env.docname, arg)\n        return arg[0]\n\n\nclass SphinxI18nReader(SphinxBaseReader):\n    \"\"\"\n    A document reader for i18n.\n\n    This returns the source line number of original text as current source line number\n    to let users know where the error happened.\n    Because the translated texts are partial and they don't have correct line numbers.\n    \"\"\"\n\n    def setup(self, app: Sphinx) -> None:\n        super().setup(app)\n\n        self.transforms = self.transforms + app.registry.get_transforms()\n        unused = [PreserveTranslatableMessages, Locale, RemoveTranslatableInline,\n                  AutoIndexUpgrader, SphinxDomains, DoctreeReadEvent,\n                  UIDTransform]\n        for transform in unused:\n            if transform in self.transforms:\n                self.transforms.remove(transform)\n\n\nclass SphinxDummyWriter(UnfilteredWriter):\n    \"\"\"Dummy writer module used for generating doctree.\"\"\"\n\n    supported = ('html',)  # needed to keep \"meta\" nodes\n\n    def translate(self) -> None:\n        pass\n\n\ndef SphinxDummySourceClass(source: Any, *args: Any, **kwargs: Any) -> Any:\n    \"\"\"Bypass source object as is to cheat Publisher.\"\"\"\n    return source\n\n\nclass SphinxFileInput(FileInput):\n    \"\"\"A basic FileInput for Sphinx.\"\"\"\n    def __init__(self, *args: Any, **kwargs: Any) -> None:\n        kwargs['error_handler'] = 'sphinx'\n        super().__init__(*args, **kwargs)\n\n\ndef create_publisher(app: Sphinx, filetype: str) -> Publisher:\n    reader = SphinxStandaloneReader()\n    reader.setup(app)\n\n    parser = app.registry.create_source_parser(app, filetype)\n    if parser.__class__.__name__ == 'CommonMarkParser' and parser.settings_spec == ():\n        # a workaround for recommonmark\n        #   If recommonmark.AutoStrictify is enabled, the parser invokes reST parser\n        #   internally.  But recommonmark-0.4.0 does not provide settings_spec for reST\n        #   parser.  As a workaround, this copies settings_spec for RSTParser to the\n        #   CommonMarkParser.\n        from docutils.parsers.rst import Parser as RSTParser\n\n        parser.settings_spec = RSTParser.settings_spec\n\n    pub = Publisher(\n        reader=reader,\n        parser=parser,\n        writer=SphinxDummyWriter(),\n        source_class=SphinxFileInput,\n        destination=NullOutput(),\n    )\n    # Propagate exceptions by default when used programmatically:\n    defaults = {\"traceback\": True, **app.env.settings}\n    # Set default settings\n    if docutils.__version_info__[:2] >= (0, 19):\n        pub.get_settings(**defaults)\n    else:\n        pub.settings = pub.setup_option_parser(**defaults).get_default_values()\n    return pub\n\n```\n",
+  "targets": [
+    "sphinx/io.py::SphinxStandaloneReader.read_source"
+  ],
+  "attempts": [
+    {
+      "response": "```json\n[\n  {\n    \"id\": \"sphinx/io.py::SphinxStandaloneReader.read_source\",\n    \"params\": [\n      \"env\"\n    ],\n    \"calls\": [\n      \"read\",\n      \"emit\"\n    ],\n    \"called_by\": [\n      \"sphinx/io.py::SphinxStandaloneReader.read\"\n    ],\n    \"writes\": [\n      \"content\",\n      \"arg\"\n    ]\n  }\n]\n```",
+      "reasoning_content": null,
+      "usage": {
+        "completion_tokens": 115,
+        "prompt_tokens": 1772,
+        "total_tokens": 1887,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": null,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": null,
+          "video_tokens": null
+        },
+        "prompt_tokens_details": null
+      }
+    }
+  ],
+  "response": "```json\n[\n  {\n    \"id\": \"sphinx/io.py::SphinxStandaloneReader.read_source\",\n    \"params\": [\n      \"env\"\n    ],\n    \"calls\": [\n      \"read\",\n      \"emit\"\n    ],\n    \"called_by\": [\n      \"sphinx/io.py::SphinxStandaloneReader.read\"\n    ],\n    \"writes\": [\n      \"content\",\n      \"arg\"\n    ]\n  }\n]\n```",
+  "reasoning_content": null,
+  "usage": {
+    "completion_tokens": 115,
+    "prompt_tokens": 1772
+  },
+  "parsed": [
+    {
+      "id": "sphinx/io.py::SphinxStandaloneReader.read_source",
+      "params": [
+        "env"
+      ],
+      "calls": [
+        "read",
+        "emit"
+      ],
+      "called_by": [
+        "sphinx/io.py::SphinxStandaloneReader.read"
+      ],
+      "writes": [
+        "content",
+        "arg"
+      ]
+    }
+  ]
+}

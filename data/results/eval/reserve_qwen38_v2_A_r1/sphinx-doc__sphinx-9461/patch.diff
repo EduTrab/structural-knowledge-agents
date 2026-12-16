@@ -1,0 +1,80 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index 1cecb1f79..9f79944a3 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -2663,6 +2663,25 @@ class PropertyDocumenter(DocstringStripSignatureMixin, ClassLevelDocumenter):  #
+                             ) -> bool:
+         return inspect.isproperty(member) and isinstance(parent, ClassDocumenter)
+ 
++    def import_object(self, raiseerror: bool = False) -> bool:
++        ret = super().import_object(raiseerror)
++        if not ret:
++            return ret
++
++        # A classmethod wrapping a property (e.g. @classmethod @property)
++        # returns the bound value on attribute access, hiding the underlying
++        # property object.  Restore the property so that it can be documented.
++        if not inspect.isproperty(self.object):
++            for klass in inspect.getmro(self.parent):
++                desc = klass.__dict__.get(self.object_name)
++                if isinstance(desc, classmethod):
++                    func = safe_getattr(desc, '__func__', None)
++                    if isinstance(func, property):
++                        self.object = func
++                        break
++
++        return ret
++
+     def document_members(self, all_members: bool = False) -> None:
+         pass
+ 
+diff --git a/sphinx/ext/autodoc/importer.py b/sphinx/ext/autodoc/importer.py
+index 1a8ea0973..810eba560 100644
+--- a/sphinx/ext/autodoc/importer.py
++++ b/sphinx/ext/autodoc/importer.py
+@@ -18,7 +18,7 @@ from sphinx.ext.autodoc.mock import ismock, undecorate
+ from sphinx.pycode import ModuleAnalyzer, PycodeError
+ from sphinx.util import logging
+ from sphinx.util.inspect import (getannotations, getmro, getslots, isclass, isenumclass,
+-                                 safe_getattr)
++                                 isproperty, isroutine, safe_getattr)
+ 
+ if False:
+     # For type annotation
+@@ -237,6 +237,22 @@ def get_object_members(subject: Any, objpath: List[str], attrgetter: Callable,
+     return members
+ 
+ 
++def _unwrapped_classmethod_property(cls: Any, name: str, value: Any) -> Any:
++    """Return the property object wrapped by a classmethod, if any.
++
++    A ``classmethod`` wrapping a ``property`` (e.g. ``@classmethod @property``)
++    returns the bound value on attribute access, hiding the underlying property
++    object.  This helper recovers that property object by tracing the MRO.
++    """
++    for klass in getmro(cls):
++        desc = klass.__dict__.get(name)
++        if isinstance(desc, classmethod):
++            func = safe_getattr(desc, '__func__', None)
++            if isinstance(func, property):
++                return func
++    return value
++
++
+ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable
+                       ) -> Dict[str, "ObjectMember"]:
+     """Get members and attributes of target class."""
+@@ -278,6 +294,13 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable
+             if ismock(value):
+                 value = undecorate(value)
+ 
++            # A classmethod wrapping a property (e.g. @classmethod @property)
++            # returns the bound value on attribute access, hiding the
++            # underlying property object.  Restore the property so that it can
++            # be documented.
++            if not (isroutine(value) or isproperty(value)):
++                value = _unwrapped_classmethod_property(subject, name, value)
++
+             unmangled = unmangle(subject, name)
+             if unmangled and unmangled not in members:
+                 if name in obj_dict:

@@ -1,0 +1,159 @@
+diff --git a/fix_matexpr.py b/fix_matexpr.py
+new file mode 100644
+index 000000000..b03f039d1
+--- /dev/null
++++ b/fix_matexpr.py
+@@ -0,0 +1,32 @@
++import sys
++
++with open('sympy/matrices/expressions/matexpr.py', 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++skip = False
++for i, line in enumerate(lines):
++    new_lines.append(line)
++    if 'def _entry(self, i, j):' in line:
++        new_lines.append('        from sympy import KroneckerDelta\n')
++        new_lines.append('        return KroneckerDelta(i, j)\n')
++        # We need to skip the following lines of the old _entry
++        # The old _entry was:
++        #     def _entry(self, i, j):
++        #         if i == j:
++        #             return S.One
++        #         else:
++        #             return S.Zero
++        # It has 5 lines including the definition.
++        # Since we already appended the definition and the new content, we need to skip 4 lines.
++        # Wait, let's just skip the lines that belong to the old _entry.
++        # The lines to skip are:
++        #         if i == j:
++        #             return S.One
++        #         else:
++        #             return S.Zero
++        # But we've already added the new content.
++        # Let's rethink.
++        pass
++
++# Let's do it another way.
+diff --git a/fix_test.py b/fix_test.py
+new file mode 100644
+index 000000000..14909db08
+--- /dev/null
++++ b/fix_test.py
+@@ -0,0 +1,28 @@
++from sympy import *
++from sympy.matrices.expressions.matexpr import Identity
++
++def original_entry(i, j):
++    if i == j:
++        return S.One
++    else:
++        return S.Zero
++
++def new_entry(i, j):
++    from sympy import KroneckerDelta
++    return KroneckerDelta(i, j)
++
++i, j = symbols('i j', integer=True)
++print(f"Original with symbols: {original_entry(i, j)}")
++print(f"New with symbols: {new_entry(i, j)}")
++
++i2, j2 = symbols('i2 j2', integer=True)
++print(f"Original with same symbol: {original_entry(i2, i2)}")
++print(f"New with same symbol: {new_entry(i2, i2)}")
++
++i3, j3 = 1, 1
++print(f"Original with integers: {original_entry(i3, j3)}")
++print(f"New with integers: {new_entry(i3, j3)}")
++
++i4, j4 = 1, 2
++print(f"Original with different integers: {original_entry(i4, j4)}")
++print(f"New with different integers: {new_entry(i4, j4)}")
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..a21c68494
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,27 @@
++from sympy import *
++from sympy import Q as Query
++
++n = Symbol('n', integer=True, positive=True)
++i, j = symbols('i j', integer=True)
++M = MatrixSymbol('M', n, n)
++
++e = None
++with assuming(Query.orthogonal(M)):
++    e = refine((M.T * M).doit())
++
++# Correct: M.T * M is an identity matrix.
++print(f"Matrix e: {e}")
++print(f"e[0, 0]: {e[0, 0]}")
++print(f"e[0, 1]: {e[0, 1]}")
++print(f"e[1, 0]: {e[1, 0]}")
++print(f"e[1, 1]: {e[1, 1]}")
++
++# Correct: The output is True True
++print(f"ask(Query.diagonal(e)): {ask(Query.diagonal(e))}")
++print(f"ask(Query.integer_elements(e)): {ask(Query.integer_elements(e))}")
++
++# Correct: The sum of the diagonal elements is n
++print(f"Sum(e[i, i], (i, 0, n-1)).doit(): {Sum(e[i, i], (i, 0, n-1)).doit()}")
++
++# Total sum of the elements is expected to be 'n' but the answer is 0!
++print(f"Sum(Sum(e[i, j], (i, 0, n-1)), (j, 0, n-1)).doit(): {Sum(Sum(e[i, j], (i, 0, n-1)), (j, 0, n-1)).doit()}")
+diff --git a/sympy/matrices/expressions/matexpr.py b/sympy/matrices/expressions/matexpr.py
+index b4d759836..aea58a849 100755
+--- a/sympy/matrices/expressions/matexpr.py
++++ b/sympy/matrices/expressions/matexpr.py
+@@ -476,19 +476,12 @@ def conjugate(self):
+         return self
+ 
+     def _entry(self, i, j):
+-        if i == j:
+-            return S.One
+-        else:
+-            return S.Zero
++        from sympy import KroneckerDelta
++        return KroneckerDelta(i, j)
+ 
+     def _eval_determinant(self):
+         return S.One
+ 
+-
+-class ZeroMatrix(MatrixExpr):
+-    """The Matrix Zero 0 - additive identity
+-
+-    >>> from sympy import MatrixSymbol, ZeroMatrix
+     >>> A = MatrixSymbol('A', 3, 5)
+     >>> Z = ZeroMatrix(3, 5)
+     >>> A+Z
+@@ -546,3 +539,4 @@ def matrix_symbols(expr):
+ from .matpow import MatPow
+ from .transpose import Transpose
+ from .inverse import Inverse
++se
+diff --git a/test_zero.py b/test_zero.py
+new file mode 100644
+index 000000000..e5d8f9a29
+--- /dev/null
++++ b/test_zero.py
+@@ -0,0 +1,5 @@
++from sympy import ZeroMatrix
++try:
++    print(ZeroMatrix(3, 3)[0, 0])
++except Exception as e:
++    print(e)
+diff --git a/test_zero_trace.py b/test_zero_trace.py
+new file mode 100644
+index 000000000..e1443ffea
+--- /dev/null
++++ b/test_zero_trace.py
+@@ -0,0 +1,6 @@
++import traceback
++from sympy import ZeroMatrix
++try:
++    print(ZeroMatrix(3, 3)[0, 0])
++except Exception:
++    traceback.print_exc()

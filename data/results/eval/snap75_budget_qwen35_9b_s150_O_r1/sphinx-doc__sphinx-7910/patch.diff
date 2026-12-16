@@ -1,0 +1,286 @@
+diff --git a/debug_napoleon.py b/debug_napoleon.py
+new file mode 100644
+index 000000000..cc86ebbd5
+--- /dev/null
++++ b/debug_napoleon.py
+@@ -0,0 +1,99 @@
++import sys
++sys.path.insert(0, '/testbed')
++
++# Patch the _skip_member function to add debug prints
++import sphinx.ext.napoleon as napoleon
++
++original_skip_member = napoleon._skip_member
++
++def debug_skip_member(app, what, name, obj, skip, options):
++    print(f"DEBUG _skip_member: what={what}, name={name}, obj={obj}")
++    print(f"DEBUG _skip_member: obj.__doc__={getattr(obj, '__doc__', 'N/A')}")
++    print(f"DEBUG _skip_member: obj.__qualname__={getattr(obj, '__qualname__', 'N/A')}")
++    print(f"DEBUG _skip_member: obj.__module__={getattr(obj, '__module__', 'N/A')}")
++    print(f"DEBUG _skip_member: obj.__globals__ keys={list(obj.__globals__.keys())}")
++    
++    has_doc = getattr(obj, '__doc__', False)
++    is_member = (what == 'class' or what == 'exception' or what == 'module')
++    print(f"DEBUG _skip_member: has_doc={has_doc}, is_member={is_member}")
++    
++    if name != '__weakref__' and has_doc and is_member:
++        cls_is_owner = False
++        print(f"DEBUG _skip_member: entered if block, cls_is_owner={cls_is_owner}")
++        
++        if what == 'class' or what == 'exception':
++            qualname = getattr(obj, '__qualname__', '')
++            cls_path, _, _ = qualname.rpartition('.')
++            print(f"DEBUG _skip_member: qualname={qualname}, cls_path={cls_path}")
++            
++            if cls_path:
++                try:
++                    if '.' in cls_path:
++                        import importlib
++                        import functools
++                        mod = importlib.import_module(obj.__module__)
++                        mod_path = cls_path.split('.')
++                        cls = functools.reduce(getattr, mod_path, mod)
++                        print(f"DEBUG _skip_member: Using functools.reduce, cls={cls}")
++                    else:
++                        import importlib
++                        mod = importlib.import_module(obj.__module__)
++                        cls = getattr(mod, cls_path)
++                        print(f"DEBUG _skip_member: Using getattr, cls={cls}")
++                except Exception as e:
++                    print(f"DEBUG _skip_member: Exception={type(e).__name__}: {e}")
++                    cls_is_owner = False
++                else:
++                    print(f"DEBUG _skip_member: cls={cls}")
++                    print(f"DEBUG _skip_member: hasattr(cls, name)={hasattr(cls, name)}")
++                    print(f"DEBUG _skip_member: name in cls.__dict__={name in cls.__dict__}")
++                    cls_is_owner = (cls and hasattr(cls, name) and name in cls.__dict__)
++                    print(f"DEBUG _skip_member: cls_is_owner={cls_is_owner}")
++            else:
++                cls_is_owner = False
++        
++        print(f"DEBUG _skip_member: what={what}, cls_is_owner={cls_is_owner}")
++        print(f"DEBUG _skip_member: what == 'module' or cls_is_owner = {what == 'module' or cls_is_owner}")
++        
++        if what == 'module' or cls_is_owner:
++            is_init = (name == '__init__')
++            is_special = (not is_init and name.startswith('__') and name.endswith('__'))
++            is_private = (not is_init and not is_special and name.startswith('_'))
++            inc_init = app.config.napoleon_include_init_with_doc
++            inc_special = app.config.napoleon_include_special_with_doc
++            inc_private = app.config.napoleon_include_private_with_doc
++            print(f"DEBUG _skip_member: is_init={is_init}, is_special={is_special}, is_private={is_private}")
++            print(f"DEBUG _skip_member: inc_init={inc_init}, inc_special={inc_special}, inc_private={inc_private}")
++            condition = ((is_special and inc_special) or (is_private and inc_private) or (is_init and inc_init))
++            print(f"DEBUG _skip_member: condition={condition}")
++            if condition:
++                print(f"DEBUG _skip_member: returning False")
++                return False
++    print(f"DEBUG _skip_member: returning None")
++    return None
++
++napoleon._skip_member = debug_skip_member
++
++# Now run the test
++class MockApp:
++    class config:
++        napoleon_include_init_with_doc = True
++        napoleon_include_private_with_doc = False
++        napoleon_include_special_with_doc = False
++
++app = MockApp()
++
++import test_module
++
++obj = test_module.DistributedTrainerReplicated.__init__
++print(f"obj = {obj}")
++print(f"obj.__doc__ = {obj.__doc__}")
++
++skip = napoleon._skip_member(app, 'class', '__init__', obj, False, None)
++print(f"_skip_member result for __init__: {skip}")
++print(f"Expected: False (should NOT skip __init__ with docstring)")
++
++if skip is False:
++    print("SUCCESS: __init__ is not skipped")
++else:
++    print("FAILURE: __init__ is skipped")
+diff --git a/fix.py b/fix.py
+new file mode 100644
+index 000000000..fbd21c4c2
+--- /dev/null
++++ b/fix.py
+@@ -0,0 +1,47 @@
++# Read the file
++with open('/testbed/sphinx/ext/napoleon/__init__.py', 'r') as f:
++    content = f.read()
++
++# Find the problematic code and replace it with debug version
++old_code = '''        if what == 'module' or cls_is_owner:
++            is_init = (name == '__init__')
++            is_special = (not is_init and name.startswith('__') and
++                          name.endswith('__'))
++            is_private = (not is_init and not is_special and
++                          name.startswith('_'))
++            inc_init = app.config.napoleon_include_init_with_doc
++            inc_special = app.config.napoleon_include_special_with_doc
++            inc_private = app.config.napoleon_include_private_with_doc
++            if ((is_special and inc_special) or
++                    (is_private and inc_private) or
++                    (is_init and inc_init)):
++                return False'''
++
++new_code = '''        if what == 'module' or cls_is_owner:
++            is_init = (name == '__init__')
++            is_special = (not is_init and name.startswith('__') and
++                          name.endswith('__'))
++            is_private = (not is_init and not is_special and
++                          name.startswith('_'))
++            inc_init = app.config.napoleon_include_init_with_doc
++            inc_special = app.config.napoleon_include_special_with_doc
++            inc_private = app.config.napoleon_include_private_with_doc
++            # DEBUG
++            import sys
++            sys.stderr.write(f"DEBUG: is_init={is_init}, is_special={is_special}, is_private={is_private}\\n")
++            sys.stderr.write(f"DEBUG: inc_init={inc_init}, inc_special={inc_special}, inc_private={inc_private}\\n")
++            sys.stderr.write(f"DEBUG: condition=({is_special} and {inc_special}) or ({is_private} and {inc_private}) or ({is_init} and {inc_init})\\n")
++            sys.stderr.write(f"DEBUG: condition value={(is_special and inc_special) or (is_private and inc_private) or (is_init and inc_init)}\\n")
++            if ((is_special and inc_special) or
++                    (is_private and inc_private) or
++                    (is_init and inc_init)):
++                sys.stderr.write(f"DEBUG: returning False\\n")
++                return False'''
++
++if old_code in content:
++    content = content.replace(old_code, new_code)
++    with open('/testbed/sphinx/ext/napoleon/__init__.py', 'w') as f:
++        f.write(content)
++    print("Debug version applied successfully")
++else:
++    print("Could not find the code to replace")
+diff --git a/sphinx/ext/napoleon/__init__.py b/sphinx/ext/napoleon/__init__.py
+index 10b1ff3a3..f452aa2a0 100644
+--- a/sphinx/ext/napoleon/__init__.py
++++ b/sphinx/ext/napoleon/__init__.py
+@@ -438,7 +438,8 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,
+                         mod_path = cls_path.split('.')
+                         cls = functools.reduce(getattr, mod_path, mod)
+                     else:
+-                        cls = obj.__globals__[cls_path]
++                        mod = importlib.import_module(obj.__module__)
++                        cls = getattr(mod, cls_path)
+                 except Exception:
+                     cls_is_owner = False
+                 else:
+@@ -456,8 +457,15 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,
+             inc_init = app.config.napoleon_include_init_with_doc
+             inc_special = app.config.napoleon_include_special_with_doc
+             inc_private = app.config.napoleon_include_private_with_doc
++            # DEBUG
++            import sys
++            sys.stderr.write(f"DEBUG: is_init={is_init}, is_special={is_special}, is_private={is_private}\n")
++            sys.stderr.write(f"DEBUG: inc_init={inc_init}, inc_special={inc_special}, inc_private={inc_private}\n")
++            sys.stderr.write(f"DEBUG: condition=({is_special} and {inc_special}) or ({is_private} and {inc_private}) or ({is_init} and {inc_init})\n")
++            sys.stderr.write(f"DEBUG: condition value={(is_special and inc_special) or (is_private and inc_private) or (is_init and inc_init)}\n")
+             if ((is_special and inc_special) or
+                     (is_private and inc_private) or
+                     (is_init and inc_init)):
++                sys.stderr.write(f"DEBUG: returning False\n")
+                 return False
+     return None
+diff --git a/test_decorator.py b/test_decorator.py
+new file mode 100644
+index 000000000..03776c166
+--- /dev/null
++++ b/test_decorator.py
+@@ -0,0 +1,9 @@
++"""Decorator module."""
++import functools
++
++def decorator(func):
++    """A simple decorator."""
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
+diff --git a/test_issue.py b/test_issue.py
+new file mode 100644
+index 000000000..287e6f46a
+--- /dev/null
++++ b/test_issue.py
+@@ -0,0 +1,56 @@
++"""Test script to reproduce the issue with decorated __init__ methods."""
++import sys
++import os
++
++# Add testbed to path
++sys.path.insert(0, '/testbed')
++
++from sphinx.ext.napoleon import _skip_member
++
++# Create a mock app object
++class MockApp:
++    class config:
++        napoleon_include_init_with_doc = True
++        napoleon_include_private_with_doc = False
++        napoleon_include_special_with_doc = False
++
++app = MockApp()
++
++# Import the test module
++import test_module
++
++# Test the _skip_member function
++obj = test_module.DistributedTrainerReplicated.__init__
++print(f"obj = {obj}")
++print(f"obj.__doc__ = {obj.__doc__}")
++print(f"obj.__qualname__ = {getattr(obj, '__qualname__', 'N/A')}")
++print(f"obj.__module__ = {getattr(obj, '__module__', 'N/A')}")
++
++# Try to get cls_path from qualname
++qualname = getattr(obj, '__qualname__', '')
++print(f"qualname = {qualname}")
++cls_path, _, _ = qualname.rpartition('.')
++print(f"cls_path = {cls_path}")
++
++# Try to get mod and cls using the new approach
++try:
++    import importlib
++    mod = importlib.import_module(obj.__module__)
++    print(f"mod = {mod}")
++    cls = getattr(mod, cls_path)
++    print(f"cls = {cls}")
++    print(f"name = '__init__'")
++    print(f"hasattr(cls, '__init__') = {hasattr(cls, '__init__')}")
++    print(f"'__init__' in cls.__dict__ = {'__init__' in cls.__dict__}")
++except Exception as e:
++    print(f"Exception: {type(e).__name__}: {e}")
++
++# Now test _skip_member
++skip = _skip_member(app, 'class', '__init__', obj, False, None)
++print(f"_skip_member result for __init__: {skip}")
++print(f"Expected: False (should NOT skip __init__ with docstring)")
++
++if skip is False:
++    print("SUCCESS: __init__ is not skipped")
++else:
++    print("FAILURE: __init__ is skipped")
+diff --git a/test_module.py b/test_module.py
+new file mode 100644
+index 000000000..762be8b28
+--- /dev/null
++++ b/test_module.py
+@@ -0,0 +1,15 @@
++"""Test module to reproduce the issue with decorated __init__ methods."""
++from test_decorator import decorator
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    def __init__(self):
++        """Initialize the trainer.
++        
++        This docstring should appear in the docs.
++        """
++        pass
++    
++    # Apply decorator from outside
++    __init__ = decorator(__init__)

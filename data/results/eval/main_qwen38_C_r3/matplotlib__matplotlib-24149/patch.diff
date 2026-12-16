@@ -1,0 +1,61 @@
+diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py
+index fdac0f3560..533be2e6dd 100755
+--- a/lib/matplotlib/axes/_axes.py
++++ b/lib/matplotlib/axes/_axes.py
+@@ -2182,11 +2182,20 @@ class Axes(_AxesBase):
+                 x0 = cbook._safe_first_finite(x0)
+             except (TypeError, IndexError, KeyError):
+                 pass
++            except StopIteration:
++                # no finite x0 was found, so the width cannot be
++                # converted based on the data; fall back to plain
++                # conversion of the width itself.
++                return convert(dx)
+ 
+             try:
+                 x = cbook._safe_first_finite(xconv)
+             except (TypeError, IndexError, KeyError):
+                 x = xconv
++            except StopIteration:
++                # no finite values in the converted data; use the first
++                # (possibly non-finite) value.
++                x = xconv[0]
+ 
+             delist = False
+             if not np.iterable(dx):
+@@ -3466,19 +3475,25 @@ class Axes(_AxesBase):
+             Otherwise, fallback to casting to an object array.
+             """
+ 
++            # Get the first element that is not None or non-finite; use
++            # safe_first_element because getitem is index-first not
++            # location first on pandas objects so err[0] almost always
++            # fails.
++            first = None
++            if np.iterable(err) and len(err) > 0:
++                try:
++                    first = cbook._safe_first_finite(err)
++                except StopIteration:
++                    # All elements are non-finite; cannot be an array subclass.
++                    pass
++
+             if (
+-                    # make sure it is not a scalar
+-                    np.iterable(err) and
+-                    # and it is not empty
+-                    len(err) > 0 and
+-                    # and the first element is an array sub-class use
+-                    # safe_first_element because getitem is index-first not
+-                    # location first on pandas objects so err[0] almost always
+-                    # fails.
+-                    isinstance(cbook._safe_first_finite(err), np.ndarray)
++                    # and the first element is an array sub-class
++                    first is not None and
++                    isinstance(first, np.ndarray)
+             ):
+                 # Get the type of the first element
+-                atype = type(cbook._safe_first_finite(err))
++                atype = type(first)
+                 # Promote the outer container to match the inner container
+                 if atype is np.ndarray:
+                     # Converts using np.asarray, because data cannot

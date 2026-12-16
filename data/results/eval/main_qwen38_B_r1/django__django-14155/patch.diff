@@ -1,0 +1,47 @@
+diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py
+index 9b00e24509..e7a13b506e 100755
+--- a/django/urls/resolvers.py
++++ b/django/urls/resolvers.py
+@@ -45,7 +45,10 @@ class ResolverMatch:
+         self.namespaces = [x for x in namespaces if x] if namespaces else []
+         self.namespace = ':'.join(self.namespaces)
+ 
+-        if not hasattr(func, '__name__'):
++        if isinstance(func, functools.partial):
++            # A partial function; unwrap the underlying function.
++            self._func_path = self._get_func_path(func.func)
++        elif not hasattr(func, '__name__'):
+             # A class-based view
+             self._func_path = func.__class__.__module__ + '.' + func.__class__.__name__
+         else:
+@@ -58,9 +61,29 @@ class ResolverMatch:
+     def __getitem__(self, index):
+         return (self.func, self.args, self.kwargs)[index]
+ 
++    def _get_func_path(self, func):
++        # Unwrap the underlying function of a partial function, so that the
++        # repr reveals the function and the arguments provided to it.
++        if isinstance(func, functools.partial):
++            return self._get_func_path(func.func)
++        if not hasattr(func, '__name__'):
++            # A class-based view
++            return func.__class__.__module__ + '.' + func.__class__.__name__
++        # A function-based view
++        return func.__module__ + '.' + func.__name__
++
+     def __repr__(self):
++        func = self.func
++        if isinstance(func, functools.partial):
++            # Show the underlying function and the arguments/keywords it was
++            # created with.
++            partial_args = [repr(arg) for arg in func.args]
++            partial_args += ['%s=%r' % (key, value) for key, value in func.keywords.items()]
++            func = '%s(%s)' % (self._func_path, ', '.join(partial_args))
++        else:
++            func = self._func_path
+         return "ResolverMatch(func=%s, args=%s, kwargs=%s, url_name=%s, app_names=%s, namespaces=%s, route=%s)" % (
+-            self._func_path, self.args, self.kwargs, self.url_name,
++            func, self.args, self.kwargs, self.url_name,
+             self.app_names, self.namespaces, self.route,
+         )
+ 

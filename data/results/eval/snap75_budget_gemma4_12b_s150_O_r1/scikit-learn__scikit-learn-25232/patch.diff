@@ -1,0 +1,358 @@
+diff --git a/fix_iterative.py b/fix_iterative.py
+new file mode 100644
+index 000000000..2581b8cad
+--- /dev/null
++++ b/fix_iterative.py
+@@ -0,0 +1,39 @@
++import sys
++
++with open('sklearn/impute/_iterative.py', 'r') as f:
++    lines = f.readlines()
++
++# Find the block to replace
++# The block starts with "if self.initial_imputer_ is None:"
++# and ends with "X_filled = self.initial_imputer_.transform(X)"
++
++start_line = -1
++for i, line in enumerate(lines):
++    if 'if self.initial_imputer_ is None:' in line:
++        start_line = i
++        break
++
++if start_line != -1:
++    # Find the end of the block
++    end_line = -1
++    for i in range(start_line, len(lines)):
++        if 'X_filled = self.initial_imputer_.transform(X)' in lines[i]:
++            end_line = i
++            break
++    
++    if end_line != -1:
++        new_lines = lines[:start_line] + [
++            "        if self.initial_imputer_ is None:\n",
++            "            self.initial_imputer_ = SimpleImputer(\n",
++            "                missing_values=self.missing_values,\n",
++            "                strategy=self.initial_strategy,\n",
++            "                fill_value=self.fill_value,\n",
++            "                keep_empty_features=self.keep_empty_features,\n",
++            "            )\n",
++            "            X_filled = self.initial_imputer_.fit_transform(X)\n",
++            "        else:\n",
++            "            X_filled = self.initial_imputer_.transform(X)\n"
++        ] + lines[end_line+1:]
++        
++        with open('sklearn/impute/_iterative.py', 'w') as f:
++            f.writelines(new_lines)
+diff --git a/fix_iterative_final.py b/fix_iterative_final.py
+new file mode 100644
+index 000000000..d62c80f19
+--- /dev/null
++++ b/fix_iterative_final.py
+@@ -0,0 +1,96 @@
++import sys
++
++with open('sklearn/impute/_iterative.py', 'r') as f:
++    content = f.read()
++
++new_method = """    def _initial_imputation(self, X, in_fit=False):
++        \"\"\"Perform initial imputation for input `X`.
++
++        Parameters
++        ----------
++        X : ndarray of shape (n_samples, n_features)
++            Input data, where `n_samples` is the number of samples and
++            `n_features` is the number of features.
++
++        in_fit : bool, default=False
++            Whether function is called in :meth:`fit`.
++
++        Returns
++        -------
++        Xt : ndarray of shape (n_samples, n_features)
++            Input data, where `n_samples` is the number of samples and
++            `n_features` is the number of features.
++
++        X_filled : ndarray of shape (n_samples, n_features)
++            Input data with the most recent imputations.
++
++        mask_missing_values : ndarray of shape (n_samples, n_features)
++            Input data's missing indicator matrix, where `n_samples` is the
++            number of samples and `n_features` is the number of features,
++            masked by non-missing features.
++
++        X_missing_mask : ndarray, shape (n_samples, n_features)
++            Input data's mask matrix indicating missing datapoints, where
++            `n_samples` is the number of samples and `n_features` is the
++            number of features.
++        \"\"\"
++        if is_scalar_nan(self.missing_values):
++            force_all_finite = "allow-nan"
++        else:
++            force_all_finite = True
++
++        X = self._validate_data(
++            X,
++            dtype=FLOAT_DTYPES,
++            order="F",
++            reset=in_fit,
++            force_all_finite=force_all_finite,
++        )
++
++        X_missing_mask = _get_mask(X, self.missing_values)
++        mask_missing_values = X_missing_mask.copy()
++        if self.initial_imputer_ is None:
++            self.initial_imputer_ = SimpleImputer(
++                missing_values=self.missing_values,
++                strategy=self.initial_strategy,
++                fill_value=self.fill_value,
++                keep_empty_features=self.keep_empty_features,
++            )
++            X_filled = self.initial_imputer_.fit_transform(X)
++        else:
++            X_filled = self.initial_imputer_.transform(X)
++
++        valid_mask = np.flatnonzero(
++            np.logical_not(np.isnan(self.initial_imputer_.statistics_))
++        )
++
++        if not self.keep_empty_features:
++            # drop empty features
++            Xt = X[:, valid_mask]
++            mask_missing_values = mask_missing_values[:, valid_mask]
++        else:
++            # mark empty features as not missing and keep the original
++            # imputation
++            mask_missing_values[:, valid_mask] = True
++            Xt = X
++
++        return Xt, X_filled, mask_missing_values, X_missing_mask
++"""
++
++start_marker = "    def _initial_imputation(self, X, in_fit=False):"
++end_marker = "    def "
++
++parts = content.split(start_marker)
++if len(parts) > 1:
++    before = parts[0]
++    after_part = parts[1]
++    end_idx = after_part.find(end_marker)
++    if end_idx != -1:
++        after = after_part[end_idx:]
++    else:
++        after = ""
++    
++    new_content = before + start_marker + new_method + after
++    
++    with open('sklearn/impute/_iterative.py', 'w') as f:
++        f.write(new_content)
+diff --git a/fixed_iterative.py b/fixed_iterative.py
+new file mode 100644
+index 000000000..67f45cf26
+--- /dev/null
++++ b/fixed_iterative.py
+@@ -0,0 +1,67 @@
++    def _initial_imputation(self, X, in_fit=False):
++        """Perform initial imputation for input `X`.
++
++        Parameters
++        ----------
++        X : ndarray of shape (n_samples, n_features)
++            Input data, where `n_samples` is the number of samples and
++            `n_features` is the number of features.
++
++        in_fit : bool, default=False
++            Whether function is called in :meth:`fit`.
++
++        Returns
++        -------
++        Xt : ndarray of shape (n_samples, n_features)
++            Input data, where `n_samples` is the number of samples and
++            `n_features` is the number of features.
++
++        X_filled : ndarray of shape (n_samples, n_features)
++            Input data with the most recent imputations.
++
++        mask_missing_values : ndarray of shape (n_samples, n_features)
++            Input data's missing indicator matrix, where `n_samples` is the
++            number of samples and `n_features` is the number of features,
++            masked by non-missing features.
++
++        X_missing_mask : ndarray, shape (n_samples, n_features)
++            Input data's mask matrix indicating missing datapoints, where
++            `n_samples` is the number of samples and `n_features` is the
++            number of features.
++        \"\"\"
++        if is_scalar_nan(self.missing_values):
++            force_all_finite = "allow-nan"
++        else:
++            force_all_finite = True
++
++        X = self._validate_data(
++            X,
++            dtype=FLOAT_DTYPES,
++            order="F",
++            reset=in_fit,
++            force_all_finite=force_all_finite,
++        )
++        _check_inputs_dtype(X, self.missing_values)
++
++        X_missing_mask = _get_mask(X, self.missing_values)
++        mask_missing_values = X_missing_mask.copy()
++        if self.initial_imputer_ is None:
++            self.initial_imputer_ = SimpleImputer(
++                missing_values=self.missing_values,
++                strategy=self.initial_strategy,
++                fill_value=self.fill_value,
++                keep_empty_features=self.keep_empty_features,
++            )
++            X_filled = self.initial_imputer_.fit_transform(X)
++        else:
++            X_filled = self.initial_imputer_.transform(X)
++
++        valid_mask = np.flatnonzero(
++            np.logical_not(np.isnan(self.initial_imputer_.statistics_))
++        )
++
++        if not self.keep_empty_features:
++            # drop empty features
++            Xt = X[:, valid_mask]
++            mask_missing_values = mask_missing_values[:, valid_mask]
++        else:
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..5f384b0f4
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,26 @@
++import numpy as np
++from sklearn.experimental import enable_iterative_imputer
++from sklearn.impute import IterativeImputer
++
++X = np.array([[1, 2], [np.nan, 3], [4, np.nan]])
++
++try:
++    # This should now work
++    imputer = IterativeImputer(initial_strategy='constant', fill_value=99)
++    X_imputed = imputer.fit_transform(X)
++    print("Imputed X:\n", X_imputed)
++    
++    # Let's verify that the missing value was filled with 99
++    # The first row [1, 2] remains [1, 2]
++    # The second row [nan, 3] should become [99, 3]
++    # The third row [4, nan] should become [4, 99]
++    expected_X_imputed = np.array([[1, 2], [99, 3], [4, 99]])
++    if np.allclose(X_imputed, expected_X_imputed):
++        print("Success! The missing values were correctly filled with 99.")
++    else:
++        print("Failure! The imputed values were not as expected.")
++        print("Expected:\n", expected_X_imputed)
++        print("Actual:\n", X_imputed)
++        
++except TypeError as e:
++    print(f"Caught expected error: {e}")
+diff --git a/sklearn/impute/_iterative.py b/sklearn/impute/_iterative.py
+index 1d918bc0c..c9a336b15 100644
+--- a/sklearn/impute/_iterative.py
++++ b/sklearn/impute/_iterative.py
+@@ -298,6 +298,7 @@ class IterativeImputer(_BaseImputer):
+         missing_values=np.nan,
+         sample_posterior=False,
+         max_iter=10,
++        fill_value=None,
+         tol=1e-3,
+         n_nearest_features=None,
+         initial_strategy="mean",
+@@ -323,6 +324,7 @@ class IterativeImputer(_BaseImputer):
+         self.n_nearest_features = n_nearest_features
+         self.initial_strategy = initial_strategy
+         self.imputation_order = imputation_order
++        self.fill_value = fill_value
+         self.skip_complete = skip_complete
+         self.min_value = min_value
+         self.max_value = max_value
+@@ -613,6 +615,7 @@ class IterativeImputer(_BaseImputer):
+             self.initial_imputer_ = SimpleImputer(
+                 missing_values=self.missing_values,
+                 strategy=self.initial_strategy,
++                fill_value=self.fill_value,
+                 keep_empty_features=self.keep_empty_features,
+             )
+             X_filled = self.initial_imputer_.fit_transform(X)
+diff --git a/sklearn/impute/_iterative.py.tmp b/sklearn/impute/_iterative.py.tmp
+new file mode 100644
+index 000000000..f2ae27f0c
+--- /dev/null
++++ b/sklearn/impute/_iterative.py.tmp
+@@ -0,0 +1,72 @@
++    def _initial_imputation(self, X, in_fit=False):
++        """Perform initial imputation for input `X`.
++
++        Parameters
++        ----------
++        X : ndarray of shape (n_samples, n_features)
++            Input data, where `n_samples` is the number of samples and
++            `n_features` is the number of features.
++
++        in_fit : bool, default=False
++            Whether function is called in :meth:`fit`.
++
++        Returns
++        -------
++        Xt : ndarray of shape (n_samples, n_features)
++            Input data, where `n_samples` is the number of samples and
++            `n_features` is the number of features.
++
++        X_filled : ndarray of shape (n_samples, n_features)
++            Input data with the most recent imputations.
++
++        mask_missing_values : ndarray of shape (n_samples, n_features)
++            Input data's missing indicator matrix, where `n_samples` is the
++            number of samples and `n_features` is the number of features,
++            masked by non-missing features.
++
++        X_missing_mask : ndarray, shape (n_samples, n_features)
++            Input data's mask matrix indicating missing datapoints, where
++            `n_samples` is the number of samples and `n_features` is the
++            number of features.
++        \"\"\"
++        if is_scalar_nan(self.missing_values):
++            force_all_finite = "allow-nan"
++        else:
++            force_all_finite = True
++
++        X = self._validate_data(
++            X,
++            dtype=FLOAT_DTYPES,
++            order="F",
++            reset=in_fit,
++            force_all_finite=force_all_finite,
++        )
++
++        X_missing_mask = _get_mask(X, self.missing_values)
++        mask_missing_values = X_missing_mask.copy()
++        if self.initial_imputer_ is None:
++            self.initial_imputer_ = SimpleImputer(
++                missing_values=self.missing_values,
++                strategy=self.initial_strategy,
++                fill_value=self.fill_value,
++                keep_empty_features=self.keep_empty_features,
++            )
++            X_filled = self.initial_imputer_.fit_transform(X)
++        else:
++            X_filled = self.initial_imputer_.transform(X)
++
++        valid_mask = np.flatnonzero(
++            np.logical_not(np.isnan(self.initial_imputer_.statistics_))
++        )
++
++        if not self.keep_empty_features:
++            # drop empty features
++            Xt = X[:, valid_mask]
++            mask_missing_values = mask_missing_values[:, valid_mask]
++        else:
++            # mark empty features as not missing and keep the original
++            # imputation
++            mask_missing_values[:, valid_mask] = True
++            Xt = X
++
++        return Xt, X_filled, mask_missing_values, X_missing_mask

@@ -1,0 +1,47 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..38940d27c 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -380,15 +380,35 @@ def normalize_mark_list(
+         yield mark_obj
+ 
+ 
+-def store_mark(obj, mark: Mark) -> None:
+-    """Store a Mark on an object.
+-
++def store_mark(obj, mark_or_decorator) -> None:
++    """Store a Mark or MarkDecorator on an object, considering MRO.
++    
+     This is used to implement the Mark declarations/decorators correctly.
+     """
+-    assert isinstance(mark, Mark), mark
+-    # Always reassign name to avoid updating pytestmark in a reference that
+-    # was only borrowed.
+-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
++    # Normalize the mark or decorator to get the Mark object
++    mark = getattr(mark_or_decorator, "mark", mark_or_decorator)
++    assert isinstance(mark, Mark), mark_or_decorator
++    
++    # Get all marks from the MRO
++    mro_marks = []
++    for cls in obj.__mro__:
++        mro_marks.extend(get_unpacked_marks(cls))
++    
++    # Deduplicate marks by name, keeping the first occurrence
++    seen_names = set()
++    deduplicated_marks = []
++    for m in mro_marks:
++        if m.name not in seen_names:
++            seen_names.add(m.name)
++            deduplicated_marks.append(m)
++    
++    # Check if the mark name is already present
++    mark_name = mark.name
++    if mark_name not in [m.name for m in deduplicated_marks]:
++        deduplicated_marks.append(mark)
++    
++    # Store the combined marks
++    obj.pytestmark = deduplicated_marks
+ 
+ 
+ # Typing for builtin pytest marks. This is cheating; it gives builtin marks

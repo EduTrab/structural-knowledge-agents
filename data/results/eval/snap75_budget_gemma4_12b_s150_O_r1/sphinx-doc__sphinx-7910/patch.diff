@@ -1,0 +1,728 @@
+diff --git a/fix.py b/fix.py
+new file mode 100644
+index 000000000..f91624da5
+--- /dev/null
++++ b/fix.py
+@@ -0,0 +1,26 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++for i, line in enumerate(lines):
++    new_lines.append(line)
++    if 'if cls_path:' in line:
++        new_lines.append('                try:\n')
++        new_lines.append('                    import importlib\n')
++        new_lines.append('                    mod = importlib.import_module(obj.__module__)\n')
++        new_lines.append('                    if "." in cls_path:\n')
++        new_lines.append('                        mod_path = cls_path.split(".")\n')
++        new_lines.append('                        cls = functools.reduce(getattr, mod_path, mod)\n')
++        new_lines.append('                    else:\n')
++        new_lines.append('                        cls = mod.__dict__[cls_path]\n')
++        new_lines.append('                except Exception:\n')
++        new_lines.append('                    cls_is_owner = False\n')
++        new_lines.append('                else:\n')
++        new_lines.append('                    cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore\n')
++        new_lines.append('                                    name in cls.__dict__)\n')
++        # We need to remove the original if-else block that was there.
++        # This is a bit tricky with this approach.
++        # Let's just use sed.
+diff --git a/fix_napoleon.py b/fix_napoleon.py
+new file mode 100644
+index 000000000..5417e52d1
+--- /dev/null
++++ b/fix_napoleon.py
+@@ -0,0 +1,20 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    new_lines.append(line)
++    if 'if cls_path:' in line:
++        # The block to replace starts here
++        # I will find the end of the block by looking for the end of the else: block.
++        # Actually, let's just replace the next few lines.
++        # The block ends at the end of the else: cls_is_owner = ... line.
++        pass
++    i += 1
++
++# Let's try another way. I'll find the start and end of the block.
+diff --git a/fix_napoleon_final.py b/fix_napoleon_final.py
+new file mode 100644
+index 000000000..a84bdb2d2
+--- /dev/null
++++ b/fix_napoleon_final.py
+@@ -0,0 +1,41 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    new_lines.append(line)
++    if 'if what == "class" or what == "exception":' in line:
++        # The block starts here
++        new_lines.append('            import importlib\n')
++        new_lines.append('            import functools\n')
++        new_lines.append('            qualname = getattr(obj, "__qualname__", "")\n')
++        new_lines.append('            cls_path, _, _ = qualname.rpartition(".")\n')
++        new_lines.append('            if cls_path:\n')
++        new_lines.append('                try:\n')
++        new_lines.append('                    mod = importlib.import_module(obj.__module__)\n')
++        new_lines.append('                    if "." in cls_path:\n')
++        new_lines.append('                        mod_path = cls_path.split(".")\n')
++        new_lines.append('                        cls = functools.reduce(getattr, mod_path, mod)\n')
++        new_lines.append('                    else:\n')
++        new_lines.append('                        cls = mod.__dict__[cls_path]\n')
++        new_lines.append('                except Exception:\n')
++        new_lines.append('                    cls_is_owner = False\n')
++        new_lines.append('                else:\n')
++        new_lines.append('                    cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore\n')
++        new_lines.append('                                    name in cls.__dict__)\n')
++        # Skip the original block
++        # The original block starts after the if what == 'class' or what == 'exception': line
++        # and ends after the else: cls_is_owner = ... line
++        # Let's find the end of the original block.
++        # It seems to be around line i + 15 or so.
++        # Instead of trying to skip, I'll just continue until the next block.
++        # But there's no next block in the same level.
++        # Wait, I'll just find the end of the block and skip it.
++        # Let's just use a simpler replacement.
++        pass
++    i += 1
+diff --git a/fix_napoleon_final_final.py b/fix_napoleon_final_final.py
+new file mode 100644
+index 000000000..708966ddf
+--- /dev/null
++++ b/fix_napoleon_final_final.py
+@@ -0,0 +1,52 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# The block starts at line 432 (qualname = ...) and ends at 446 (name in cls.__dict__))
++# Actually, let's just find them by content to be safe.
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    new_lines.append(line)
++    if 'qualname = getattr(obj, "__qualname__", "")' in line:
++        # Start of replacement
++        # We already added line i, so we'll skip the rest of the block
++        # Find the end of the block
++        j = i + 1
++        while j < len(lines) and 'name in cls.__dict__)' not in lines[j]:
++            j += 1
++        
++        # The block to replace is from i+1 to j
++        # Actually, the current line i is 'qualname = ...'
++        # So we skip lines from i+1 to j and add the replacement.
++        
++        replacement = [
++            '            import importlib\n',
++            '            import functools\n',
++            '            qualname = getattr(obj, "__qualname__", "")\n',
++            '            cls_path, _, _ = qualname.rpartition(".")\n',
++            '            if cls_path:\n',
++            '                try:\n',
++            '                    mod = importlib.import_module(obj.__module__)\n',
++            '                    if "." in cls_path:\n',
++            '                        mod_path = cls_path.split(".")\n',
++            '                        cls = functools.reduce(getattr, mod_path, mod)\n',
++            '                    else:\n',
++            '                        cls = mod.__dict__[cls_path]\n',
++            '                except Exception:\n',
++            '                    cls_is_owner = False\n',
++            '                else:\n',
++            '                    cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore\n',
++            '                                    name in cls.__dict__)\n'
++        ]
++        
++        # We need to remove the original lines and add the replacement
++        # Since we already added line i, we need to adjust.
++        # Let's just reconstruct the new_lines from scratch.
++        pass
++        
++    i += 1
+diff --git a/fix_napoleon_manual.py b/fix_napoleon_manual.py
+new file mode 100644
+index 000000000..e7c405781
+--- /dev/null
++++ b/fix_napoleon_manual.py
+@@ -0,0 +1,44 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# The block starts at line 431 (qualname = ...) and ends at 446 (name in cls.__dict__))
++# Wait, let me check the line numbers again.
++# I will just find the line that contains 'qualname = ' and the line that contains 'name in cls.__dict__)'
++# and replace everything in between.
++
++start_idx = -1
++end_idx = -1
++for i, line in enumerate(lines):
++    if 'qualname = getattr(obj, "__qualname__", "")' in line:
++        start_idx = i
++    if 'name in cls.__dict__)' in line:
++        end_idx = i
++        break
++
++if start_idx != -1 and end_idx != -1:
++    replacement = [
++        '            import importlib\n',
++        '            import functools\n',
++        '            qualname = getattr(obj, "__qualname__", "")\n',
++        '            cls_path, _, _ = qualname.rpartition(".")\n',
++        '            if cls_path:\n',
++        '                try:\n',
++        '                    mod = importlib.import_module(obj.__module__)\n',
++        '                    if "." in cls_path:\n',
++        '                        mod_path = cls_path.split(".")\n',
++        '                        cls = functools.reduce(getattr, mod_path, mod)\n',
++        '                    else:\n',
++        '                        cls = mod.__dict__[cls_path]\n',
++        '                except Exception:\n',
++        '                    cls_is_owner = False\n',
++        '                else:\n',
++        '                    cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore\n',
++        '                                    name in cls.__dict__)\n'
++    ]
++    lines[start_idx:end_idx+1] = replacement
++
++with open(file_path, 'w') as f:
++    f.writelines(lines)
+diff --git a/fix_napoleon_python.py b/fix_napoleon_python.py
+new file mode 100644
+index 000000000..d0052afed
+--- /dev/null
++++ b/fix_napoleon_python.py
+@@ -0,0 +1,22 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    new_lines.append(line)
++    if 'qualname = getattr(obj, "__qualname__", "")' in line:
++        # Find the end of the block
++        j = i + 1
++        while j < len(lines) and 'name in cls.__dict__)' not in lines[j]:
++            j += 1
++        
++        # The block to replace is from i to j
++        # But we already added line i, so we need to skip from i+1 to j
++        # Wait, this is getting confusing. Let's just do it the right way.
++        pass
++    i += 1
+diff --git a/fix_napoleon_simple.py b/fix_napoleon_simple.py
+new file mode 100644
+index 000000000..3ec82f67b
+--- /dev/null
++++ b/fix_napoleon_simple.py
+@@ -0,0 +1,24 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    new_lines.append(line)
++    if 'qualname = getattr(obj, "__qualname__", "")' in line:
++        # Find the end of the block
++        j = i + 1
++        while j < len(lines) and 'name in cls.__dict__)' not in lines[j]:
++            j += 1
++        
++        # Replace the block from i to j
++        # Since line i is already in new_lines, we skip i+1 to j
++        # and then add the replacement.
++        # But wait, the replacement includes 'qualname = ...', which is line i.
++        # So we should have skipped from i to j.
++        pass
++    i += 1
+diff --git a/module_a/decorator.py b/module_a/decorator.py
+new file mode 100644
+index 000000000..1957b46ee
+--- /dev/null
++++ b/module_a/decorator.py
+@@ -0,0 +1,10 @@
++import functools
++
++def original_init(self):
++    pass
++
++def decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
+diff --git a/module_b/class_definition.py b/module_b/class_definition.py
+new file mode 100644
+index 000000000..2a01dec40
+--- /dev/null
++++ b/module_b/class_definition.py
+@@ -0,0 +1,10 @@
++from module_a.decorator import decorator
++
++def original_init(self):
++    pass
++
++class MyClass:
++    def __init__(self):
++        pass
++
++MyClass.__init__ = decorator(original_init)
+diff --git a/replace.py b/replace.py
+new file mode 100644
+index 000000000..8f546c97d
+--- /dev/null
++++ b/replace.py
+@@ -0,0 +1,40 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# Find the start and end of the block
++start_idx = -1
++end_idx = -1
++for i, line in enumerate(lines):
++    if 'qualname = getattr(obj, "__qualname__", "")' in line:
++        start_idx = i
++    if 'name in cls.__dict__)' in line:
++        end_idx = i
++        break
++
++if start_idx != -1 and end_idx != -1:
++    replacement = [
++        '            import importlib\n',
++        '            import functools\n',
++        '            qualname = getattr(obj, "__qualname__", "")\n',
++        '            cls_path, _, _ = qualname.rpartition(".")\n',
++        '            if cls_path:\n',
++        '                try:\n',
++        '                    mod = importlib.import_module(obj.__module__)\n',
++        '                    if "." in cls_path:\n',
++        '                        mod_path = cls_path.split(".")\n',
++        '                        cls = functools.reduce(getattr, mod_path, mod)\n',
++        '                    else:\n',
++        '                        cls = mod.__dict__[cls_path]\n',
++        '                except Exception:\n',
++        '                    cls_is_owner = False\n',
++        '                else:\n',
++        '                    cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore\n',
++        '                                    name in cls.__dict__)\n'
++    ]
++    lines[start_idx:end_idx+1] = replacement
++
++with open(file_path, 'w') as f:
++    f.writelines(lines)
+diff --git a/replace_block.py b/replace_block.py
+new file mode 100644
+index 000000000..6b1444282
+--- /dev/null
++++ b/replace_block.py
+@@ -0,0 +1,49 @@
++import sys
++
++file_path = 'sphinx/ext/napoleon/__init__.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    new_lines.append(line)
++    if 'qualname = getattr(obj, "__qualname__", "")' in line:
++        # The block starts here
++        # We need to replace everything from this line until the end of the else block
++        # The block ends with 'name in cls.__dict__)'
++        # Let's find the end
++        start_idx = i
++        j = i + 1
++        while j < len(lines) and 'name in cls.__dict__)' not in lines[j]:
++            j += 1
++        
++        # Replace the block
++        replacement = [
++            '            import importlib\n',
++            '            import functools\n',
++            '            qualname = getattr(obj, "__qualname__", "")\n',
++            '            cls_path, _, _ = qualname.rpartition(".")\n',
++            '            if cls_path:\n',
++            '                try:\n',
++            '                    mod = importlib.import_module(obj.__module__)\n',
++            '                    if "." in cls_path:\n',
++            '                        mod_path = cls_path.split(".")\n',
++            '                        cls = functools.reduce(getattr, mod_path, mod)\n',
++            '                    else:\n',
++            '                        cls = mod.__dict__[cls_path]\n',
++            '                except Exception:\n',
++            '                    cls_is_owner = False\n',
++            '                else:\n',
++            '                    cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore\n',
++            '                                    name in cls.__dict__)\n'
++        ]
++        
++        # Remove the old lines and add the replacement
++        # Note: new_lines already has lines[i], so we need to handle that.
++        # Actually, it's easier to just skip the old lines and add replacement.
++        # Let's rethink.
++        pass
++        
++    i += 1
+diff --git a/reproduce.py b/reproduce.py
+new file mode 100644
+index 000000000..87e5e3f0a
+--- /dev/null
++++ b/reproduce.py
+@@ -0,0 +1,61 @@
++import functools
++import inspect
++from sphinx.application import Sphinx
++
++def mock_init(self):
++    pass
++
++def wrapped_init(self):
++    pass
++
++@functools.wraps(wrapped_init)
++def decorated_init(self):
++    pass
++
++class MyClass:
++    def __init__(self):
++        pass
++
++# Replace __init__ with decorated version
++MyClass.__init__ = decorated_init
++
++# This is what sphinx sees
++# In our case, it's what's passed to _skip_member
++# but we need to simulate the Sphinx app and config
++# and the 'what', 'name', 'obj' arguments.
++
++# Since we can't easily run full Sphinx without setup,
++# let's just manually call _skip_member or simulate its logic.
++
++# I need to import _skip_member from sphinx.ext.napoleon
++import sphinx.ext.napoleon
++from sphinx.ext.napoleon import _skip_member
++
++# Mock the Sphinx app
++class MockApp:
++    def __init__(self):
++        self.config = type('Config', (), {
++            'napoleon_include_init_with_doc': True,
++            'napoleon_include_private_with_doc': False,
++            'napoleon_include_special_with_doc': False,
++        })
++
++app = MockApp()
++
++# From the PR description:
++# qualname='DistributedTrainerReplicated.__init__'
++# name='__init__'
++# obj.__doc__ has contents
++
++# Let's use my MyClass
++obj = MyClass.__init__
++what = 'method'
++name = '__init__'
++
++# Let's see what _skip_member returns
++result = _skip_member(app, what, name, obj, True, None)
++print(f"Result of _skip_member: {result}")
++
++# Let's see the internal variables
++# I'll need to modify _skip_member temporarily to print them or
++# just look at what it does.
+diff --git a/sphinx/ext/napoleon/__init__.py b/sphinx/ext/napoleon/__init__.py
+index 10b1ff3a3..068e20117 100644
+--- a/sphinx/ext/napoleon/__init__.py
++++ b/sphinx/ext/napoleon/__init__.py
+@@ -428,22 +428,24 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,
+         if what == 'class' or what == 'exception':
+             qualname = getattr(obj, '__qualname__', '')
+             cls_path, _, _ = qualname.rpartition('.')
++            import importlib
++            import functools
++            qualname = getattr(obj, "__qualname__", "")
++            cls_path, _, _ = qualname.rpartition(".")
+             if cls_path:
+                 try:
+-                    if '.' in cls_path:
+-                        import importlib
+-                        import functools
+-
+-                        mod = importlib.import_module(obj.__module__)
+-                        mod_path = cls_path.split('.')
++                    mod = importlib.import_module(obj.__module__)
++                    if "." in cls_path:
++                        mod_path = cls_path.split(".")
+                         cls = functools.reduce(getattr, mod_path, mod)
+                     else:
+-                        cls = obj.__globals__[cls_path]
++                        cls = mod.__dict__[cls_path]
+                 except Exception:
+                     cls_is_owner = False
+                 else:
+                     cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore
+                                     name in cls.__dict__)
++
+             else:
+                 cls_is_owner = False
+ 
+diff --git a/temp_file.py b/temp_file.py
+new file mode 100644
+index 000000000..17464f6df
+--- /dev/null
++++ b/temp_file.py
+@@ -0,0 +1,17 @@
++import importlib
++import functools
++qualname = getattr(obj, "__qualname__", "")
++cls_path, _, _ = qualname.rpartition(".")
++if cls_path:
++    try:
++        mod = importlib.import_module(obj.__module__)
++        if "." in cls_path:
++            mod_path = cls_path.split(".")
++            cls = functools.reduce(getattr, mod_path, mod)
++        else:
++            cls = mod.__dict__[cls_path]
++    except Exception:
++        cls_is_owner = False
++    else:
++        cls_is_owner = (cls and hasattr(cls, name) and  # type: ignore
++                        name in cls.__dict__)
+diff --git a/test_different_module.py b/test_different_module.py
+new file mode 100644
+index 000000000..7ae8bbe0b
+--- /dev/null
++++ b/test_different_module.py
+@@ -0,0 +1,28 @@
++import functools
++import sys
++
++# module_a
++def original_init(self):
++    pass
++
++def decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++# module_b
++class MyClass:
++    def __init__(self):
++        pass
++
++MyClass.__init__ = decorator(original_init)
++
++# In module_b, MyClass is a global.
++# But MyClass.__init__ is the wrapper from module_a.
++# So MyClass.__init__.__globals__ is module_a's globals.
++# And module_a's globals doesn't have MyClass.
++
++print(f"MyClass.__init__ module: {MyClass.__init__.__module__}")
++print(f"MyClass.__init__ globals: {MyClass.__init__.__globals__}")
++print(f"MyClass in MyClass.__init__ globals: {'MyClass' in MyClass.__init__.__globals__}")
+diff --git a/test_globals.py b/test_globals.py
+new file mode 100644
+index 000000000..4e00a00d9
+--- /dev/null
++++ b/test_globals.py
+@@ -0,0 +1,18 @@
++import functools
++
++def original_init(self):
++    pass
++
++@functools.wraps(original_init)
++def decorated_init(self):
++    pass
++
++class MyClass:
++    def __init__(self):
++        pass
++
++MyClass.__init__ = decorated_init
++
++print(f"MyClass.__init__ qualname: {MyClass.__init__.__qualname__}")
++print(f"MyClass.__init__ globals: {MyClass.__init__.__globals__}")
++print(f"MyClass in globals: {'MyClass' in MyClass.__init__.__globals__}")
+diff --git a/test_missing_global.py b/test_missing_global.py
+new file mode 100644
+index 000000000..2828010f4
+--- /dev/null
++++ b/test_missing_global.py
+@@ -0,0 +1,21 @@
++def original_init(self):
++    pass
++
++@functools.wraps(original_init)
++def decorated_init(self):
++    pass
++
++class MyClass:
++    def __init__(self):
++        pass
++
++MyClass.__init__ = decorated_init
++
++# If we can make MyClass not in globals
++# we can do this:
++# MyClass = None
++# But then it's not a class anymore.
++
++import sys
++# Let's see what's in globals
++print(f"Globals: {globals()}")
+diff --git a/test_qualname.py b/test_qualname.py
+new file mode 100644
+index 000000000..7f378cbe6
+--- /dev/null
++++ b/test_qualname.py
+@@ -0,0 +1,16 @@
++import functools
++
++def original_init(self):
++    pass
++
++@functools.wraps(original_init)
++def decorated_init(self):
++    pass
++
++class MyClass:
++    def __init__(self):
++        pass
++
++MyClass.__init__ = decorated_init
++
++print(f"MyClass.__init__ qualname: {MyClass.__init__.__qualname__}")
+diff --git a/test_qualname_2.py b/test_qualname_2.py
+new file mode 100644
+index 000000000..871e138af
+--- /dev/null
++++ b/test_qualname_2.py
+@@ -0,0 +1,5 @@
++class MyClass:
++    def __init__(self):
++        pass
++
++print(f"MyClass.__init__.__qualname__: {MyClass.__init__.__qualname__}")
+diff --git a/test_reproduction.py b/test_reproduction.py
+new file mode 100644
+index 000000000..bef20f0de
+--- /dev/null
++++ b/test_reproduction.py
+@@ -0,0 +1,10 @@
++import importlib
++import sys
++import os
++sys.path.append(os.getcwd())
++import module_b.class_definition
++
++obj = module_b.class_definition.MyClass.__init__
++print(f"obj.__module__: {obj.__module__}")
++print(f"obj.__globals__: {obj.__globals__}")
++print(f"MyClass in obj.__globals__: {'MyClass' in obj.__globals__}")
+diff --git a/test_reproduction_final.py b/test_reproduction_final.py
+new file mode 100644
+index 000000000..ba20e0b85
+--- /dev/null
++++ b/test_reproduction_final.py
+@@ -0,0 +1,20 @@
++import importlib
++import sys
++import os
++sys.path.append(os.getcwd())
++import module_b.class_definition
++
++obj = module_b.class_definition.MyClass.__init__
++cls_path = 'MyClass'
++
++# Current way (failing)
++print(f"Current way: {'MyClass' in obj.__globals__}")
++
++# Fix way
++mod = importlib.import_module(obj.__module__)
++print(f"Mod: {mod}")
++try:
++    cls = mod.__dict__[cls_path]
++    print(f"Fix way: {cls is module_b.class_definition.MyClass}")
++except KeyError as e:
++    print(f"KeyError: {e}")
+diff --git a/test_reproduction_fix.py b/test_reproduction_fix.py
+new file mode 100644
+index 000000000..af7324a7c
+--- /dev/null
++++ b/test_reproduction_fix.py
+@@ -0,0 +1,16 @@
++import importlib
++import sys
++import os
++sys.path.append(os.getcwd())
++import module_b.class_definition
++
++obj = module_b.class_definition.MyClass.__init__
++cls_path = 'MyClass'
++
++# Current way (failing)
++print(f"Current way: {'MyClass' in obj.__globals__}")
++
++# Fix
++mod = importlib.import_module(obj.__module__)
++cls = mod.__dict__[cls_path]
++print(f"Fix way: {cls is module_b.class_definition.MyClass}")
+diff --git a/test_separate_modules.py b/test_separate_modules.py
+new file mode 100644
+index 000000000..f3306c630
+--- /dev/null
++++ b/test_separate_modules.py
+@@ -0,0 +1,10 @@
++import importlib
++import sys
++import os
++sys.path.append(os.getcwd())
++module_b = importlib.import_module('module_b.class_definition')
++
++obj = module_b.MyClass.__init__
++cls_path = 'MyClass'
++print(f'obj.__globals__: {obj.__globals__}')
++print(f'MyClass in obj.__globals__: {cls_path in obj.__globals__}')

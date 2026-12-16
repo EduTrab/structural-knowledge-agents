@@ -1,0 +1,97 @@
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6a..b72ae6f50 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -12,6 +12,7 @@ def _wrap_in_pandas_container(
+     *,
+     columns,
+     index=None,
++    original_input=None,
+ ):
+     """Create a Pandas DataFrame.
+ 
+@@ -36,6 +37,14 @@ def _wrap_in_pandas_container(
+     index : array-like, default=None
+         Index for data.
+ 
++    original_input : {ndarray, dataframe}, default=None
++        The original input of the estimator's method. If it is a DataFrame, then
++        the columns of the resulting DataFrame whose values are not modified by
++        the transformer are cast back to their original dtype in order to
++        preserve the input dtypes. This only applies when `data_to_wrap` is a
++        ndarray (i.e. a new DataFrame is created). If `None`, the dtypes of the
++        created DataFrame are left unchanged.
++
+     Returns
+     -------
+     dataframe : DataFrame
+@@ -59,7 +68,60 @@ def _wrap_in_pandas_container(
+             data_to_wrap.index = index
+         return data_to_wrap
+ 
+-    return pd.DataFrame(data_to_wrap, index=index, columns=columns)
++    result = pd.DataFrame(data_to_wrap, index=index, columns=columns)
++
++    if original_input is not None:
++        _preserve_dtypes_if_values_unchanged(result, original_input)
++
++    return result
++
++
++def _preserve_dtypes_if_values_unchanged(dataframe, original_input):
++    """Cast columns of `dataframe` back to the dtypes of the original input.
++
++    Only the columns whose values are not modified by the transformer (i.e. whose
++    values, after the cast, are equal to the original values) are cast back to
++    their original dtype. This allows to preserve the dtypes of the input for
++    transformers that do not modify the input values, while leaving the output
++    unchanged for transformers that do modify the input values.
++
++    Parameters
++    ----------
++    dataframe : DataFrame
++        The DataFrame to modify in place.
++
++    original_input : DataFrame
++        The original input of the estimator's method.
++    """
++    if not hasattr(original_input, "columns"):
++        # `original_input` is not a DataFrame, so there are no dtypes to
++        # preserve.
++        return
++
++    for column in dataframe.columns:
++        if column not in original_input.columns:
++            # The column does not exist in the original input (e.g. a newly
++            # created feature), so there is no dtype to preserve.
++            continue
++
++        original_column = original_input[column]
++        if dataframe[column].dtype == original_column.dtype:
++            continue
++
++        try:
++            casted = dataframe[column].astype(original_column.dtype)
++            same_values = casted == original_column
++        except Exception:
++            # The cast is not possible or the comparison fails; keep the column
++            # as is.
++            continue
++
++        # Positions where both the original and casted values are missing are
++        # considered equal since `NaN != NaN`.
++        same_values = same_values | (casted.isna() & original_column.isna())
++
++        if same_values.all():
++            dataframe[column] = casted
+ 
+ 
+ def _get_output_config(method, estimator=None):
+@@ -131,6 +193,7 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
++        original_input=original_input,
+     )
+ 
+ 

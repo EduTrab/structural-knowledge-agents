@@ -1,0 +1,57 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..ea38ec92a 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,6 +520,7 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # First pass: create Parameter objects for all parameters
+     if hasattr(args, "posonlyargs"):
+         for arg in args.posonlyargs:  # type: ignore
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
+@@ -527,14 +528,9 @@ def signature_from_str(signature: str) -> inspect.Signature:
+                                     annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
+-        else:
+-            default = Parameter.empty
+-
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+         params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
++                                annotation=annotation))
+ 
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
+@@ -552,6 +548,28 @@ def signature_from_str(signature: str) -> inspect.Signature:
+         params.append(Parameter(args.kwarg.arg, Parameter.VAR_KEYWORD,
+                                 annotation=annotation))
+ 
++    # Second pass: assign defaults to the last N parameters
++    # (where N = len(defaults)), in the order they appear in the source
++    num_defaults = len(args.defaults)
++    if num_defaults > 0:
++        # Get all parameters in order
++        all_params = list(args.posonlyargs) + list(args.args)
++        # Get the last N parameters
++        params_with_defaults = all_params[-num_defaults:]
++        
++        # Assign defaults in the order they appear
++        for i, arg in enumerate(params_with_defaults):
++            default = ast_unparse(args.defaults[i])
++            # Find the parameter in params and update it
++            for param in params:
++                if param.name == arg.arg:
++                    # Create a new Parameter with the default
++                    new_param = Parameter(arg.arg, param.kind, default=default, 
++                                        annotation=param.annotation)
++                    idx = params.index(param)
++                    params[idx] = new_param
++                    break
++
+     return_annotation = ast_unparse(definition.returns) or Parameter.empty
+ 
+     return inspect.Signature(params, return_annotation=return_annotation)

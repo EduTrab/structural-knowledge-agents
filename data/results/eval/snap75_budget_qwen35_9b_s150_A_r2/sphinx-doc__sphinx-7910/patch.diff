@@ -1,0 +1,509 @@
+diff --git a/test_repro.py b/test_repro.py
+new file mode 100644
+index 000000000..1fa86074e
+--- /dev/null
++++ b/test_repro.py
+@@ -0,0 +1,79 @@
++"""Test script to reproduce the decorated __init__ issue."""
++
++import functools
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """Initialize the trainer.
++        
++        This docstring should be included in the docs.
++        """
++        pass
++    
++    def method(self):
++        """A regular method."""
++        pass
++
++# Test the _skip_member function
++from sphinx.ext.napoleon import _skip_member
++
++# Mock the app object
++class MockApp:
++    class Config:
++        napoleon_include_init_with_doc = True
++        napoleon_include_private_with_doc = False
++        napoleon_include_special_with_doc = False
++    config = Config()
++
++app = MockApp()
++
++# Test with decorated __init__
++obj = DistributedTrainerReplicated.__init__
++print(f"Testing decorated __init__:")
++print(f"  obj.__doc__: {obj.__doc__ is not None}")
++print(f"  obj.__qualname__: {getattr(obj, '__qualname__', 'N/A')}")
++print(f"  obj.__globals__.keys(): {list(obj.__globals__.keys())}")
++print(f"  'DistributedTrainerReplicated' in obj.__globals__: {'DistributedTrainerReplicated' in obj.__globals__}")
++
++result = _skip_member(app, 'class', 'DistributedTrainerReplicated', obj, False, None)
++print(f"  _skip_member result: {result}")
++print(f"  Expected: False (should NOT skip, i.e., should include in docs)")
++print(f"  BUG: If result is None, it means the __init__ will NOT be included!")
++print()
++
++# Test with regular (undecorated) __init__
++class RegularClass:
++    """A test class with regular __init__."""
++    
++    def __init__(self):
++        """Initialize the trainer.
++        
++        This docstring should be included in the docs.
++        """
++        pass
++    
++    def method(self):
++        """A regular method."""
++        pass
++
++obj2 = RegularClass.__init__
++print(f"Testing regular __init__:")
++print(f"  obj.__doc__: {obj2.__doc__ is not None}")
++print(f"  obj.__qualname__: {getattr(obj2, '__qualname__', 'N/A')}")
++print(f"  obj.__globals__.keys(): {list(obj2.__globals__.keys())}")
++print(f"  'RegularClass' in obj2.__globals__: {'RegularClass' in obj2.__globals__}")
++
++result2 = _skip_member(app, 'class', 'RegularClass', obj2, False, None)
++print(f"  _skip_member result: {result2}")
++print(f"  Expected: False (should NOT skip, i.e., should include in docs)")
++esult2}")
++print(f"  Expected: False (should NOT skip, i.e., should include in docs)")
+diff --git a/test_repro2.py b/test_repro2.py
+new file mode 100644
+index 000000000..ced5c875d
+--- /dev/null
++++ b/test_repro2.py
+@@ -0,0 +1,93 @@
++"""Test script to debug the _skip_member function."""
++
++import functools
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """Initialize the trainer.
++        
++        This docstring should be included in the docs.
++        """
++        pass
++
++# Test the _skip_member function
++from sphinx.ext.napoleon import _skip_member
++
++# Mock the app object
++class MockApp:
++    class Config:
++        napoleon_include_init_with_doc = True
++        napoleon_include_private_with_doc = False
++        napoleon_include_special_with_doc = False
++    config = Config()
++
++app = MockApp()
++
++# Test with decorated __init__
++obj = DistributedTrainerReplicated.__init__
++print(f"Testing decorated __init__:")
++print(f"  obj.__doc__: {obj.__doc__ is not None}")
++print(f"  obj.__qualname__: {getattr(obj, '__qualname__', 'N/A')}")
++
++# Simulate the logic in _skip_member
++what = 'class'
++name = 'DistributedTrainerReplicated'
++has_doc = getattr(obj, '__doc__', False)
++is_member = (what == 'class' or what == 'exception' or what == 'module')
++print(f"  has_doc: {has_doc}")
++print(f"  is_member: {is_member}")
++print(f"  name != '__weakref__': {name != '__weakref__'}")
++
++if name != '__weakref__' and has_doc and is_member:
++    cls_is_owner = False
++    qualname = getattr(obj, '__qualname__', '')
++    cls_path, _, _ = qualname.rpartition('.')
++    print(f"  qualname: {qualname}")
++    print(f"  cls_path: {cls_path}")
++    
++    if cls_path:
++        try:
++            if '.' in cls_path:
++                import importlib
++                import functools as ft
++                
++                mod = importlib.import_module(obj.__module__)
++                mod_path = cls_path.split('.')
++                cls = ft.reduce(getattr, mod_path, mod)
++            else:
++                print(f"  Trying: obj.__globals__['{cls_path}']")
++                cls = obj.__globals__[cls_path]
++                print(f"  Success: cls = {cls}")
++        except Exception as e:
++            print(f"  Exception: {type(e).__name__}: {e}")
++            cls_is_owner = False
++        else:
++            print(f"  Checking: cls={cls}, hasattr(cls, name)={hasattr(cls, name)}, name in cls.__dict__={name in cls.__dict__}")
++            cls_is_owner = (cls and hasattr(cls, name) and name in cls.__dict__)
++    else:
++        cls_is_owner = False
++    
++    print(f"  cls_is_owner: {cls_is_owner}")
++    
++    if what == 'module' or cls_is_owner:
++        is_init = (name == '__init__')
++        print(f"  is_init: {is_init}")
++        inc_init = app.config.napoleon_include_init_with_doc
++        print(f"  inc_init: {inc_init}")
++        if is_init and inc_init:
++            print(f"  Should return False (include in docs)")
++        else:
++            print(f"  Will return None (skip)")
++    else:
++        print(f"  Will return None (skip)")
++else:
++    print(f"  Will return None (skip) - condition not met")
+diff --git a/test_repro3.py b/test_repro3.py
+new file mode 100644
+index 000000000..8ded79fda
+--- /dev/null
++++ b/test_repro3.py
+@@ -0,0 +1,32 @@
++"""Test script to debug the hasattr issue."""
++
++import functools
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """Initialize the trainer."""
++        pass
++
++# Debug
++cls = DistributedTrainerReplicated
++name = '__init__'
++
++print(f"cls: {cls}")
++print(f"name: {name}")
++print(f"hasattr(cls, name): {hasattr(cls, name)}")
++print(f"name in cls.__dict__: {name in cls.__dict__}")
++print(f"cls.__dict__: {list(cls.__dict__.keys())}")
++
++# Check if the __init__ is in the class's __dict__
++init_in_dict = cls.__dict__.get('__init__')
++print(f"cls.__dict__.get('__init__'): {init_in_dict}")
++print(f"init_in_dict is cls.__init__: {init_in_dict is cls.__init__}")
+diff --git a/test_repro4.py b/test_repro4.py
+new file mode 100644
+index 000000000..b4c5a2bc7
+--- /dev/null
++++ b/test_repro4.py
+@@ -0,0 +1,42 @@
++"""Test script to debug the hasattr issue."""
++
++import functools
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """Initialize the trainer."""
++        pass
++
++# Simulate the _skip_member logic
++obj = DistributedTrainerReplicated.__init__
++cls_path = 'DistributedTrainerReplicated'
++
++# Get cls from obj.__globals__
++cls = obj.__globals__[cls_path]
++
++print(f"obj: {obj}")
++print(f"cls: {cls}")
++print(f"cls is DistributedTrainerReplicated: {cls is DistributedTrainerReplicated}")
++print(f"id(cls): {id(cls)}")
++print(f"id(DistributedTrainerReplicated): {id(DistributedTrainerReplicated)}")
++
++name = '__init__'
++print(f"\nname: {name}")
++print(f"hasattr(cls, name): {hasattr(cls, name)}")
++print(f"cls.__dict__: {list(cls.__dict__.keys())}")
++print(f"name in cls.__dict__: {name in cls.__dict__}")
++
++# Check if the __init__ is in the class's __dict__
++init_in_dict = cls.__dict__.get('__init__')
++print(f"\ncls.__dict__.get('__init__'): {init_in_dict}")
++print(f"init_in_dict is cls.__init__: {init_in_dict is cls.__init__}")
++print(f"init_in_dict is obj: {init_in_dict is obj}")
+diff --git a/test_repro5.py b/test_repro5.py
+new file mode 100644
+index 000000000..02134efc2
+--- /dev/null
++++ b/test_repro5.py
+@@ -0,0 +1,102 @@
++"""Test script to reproduce the issue exactly as in the PR."""
++
++import functools
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """Initialize the trainer.
++        
++        This docstring should be included in the docs.
++        """
++        pass
++
++# Import the _skip_member function and test it
++from sphinx.ext.napoleon import _skip_member
++
++# Mock the app object
++class MockApp:
++    class Config:
++        napoleon_include_init_with_doc = True
++        napoleon_include_private_with_doc = False
++        napoleon_include_special_with_doc = False
++    config = Config()
++
++app = MockApp()
++
++# Test with decorated __init__
++obj = DistributedTrainerReplicated.__init__
++name = 'DistributedTrainerReplicated'
++
++print(f"Testing decorated __init__:")
++print(f"  obj: {obj}")
++print(f"  obj.__doc__: {obj.__doc__ is not None}")
++print(f"  obj.__qualname__: {getattr(obj, '__qualname__', 'N/A')}")
++print(f"  obj.__globals__: {obj.__globals__}")
++print(f"  obj.__globals__['DistributedTrainerReplicated']: {obj.__globals__.get('DistributedTrainerReplicated')}")
++
++# Call _skip_member
++result = _skip_member(app, 'class', name, obj, False, None)
++print(f"  _skip_member result: {result}")
++print(f"  Expected: False (should NOT skip, i.e., should include in docs)")
++print(f"  BUG: If result is None, it means the __init__ will NOT be included!")
++
++# Now let's manually trace through the logic
++print("\nManual trace:")
++what = 'class'
++has_doc = getattr(obj, '__doc__', False)
++is_member = (what == 'class' or what == 'exception' or what == 'module')
++print(f"  has_doc: {has_doc}")
++print(f"  is_member: {is_member}")
++
++if name != '__weakref__' and has_doc and is_member:
++    cls_is_owner = False
++    qualname = getattr(obj, '__qualname__', '')
++    cls_path, _, _ = qualname.rpartition('.')
++    print(f"  qualname: {qualname}")
++    print(f"  cls_path: {cls_path}")
++    
++    if cls_path:
++        try:
++            if '.' in cls_path:
++                import importlib
++                import functools as ft
++                
++                mod = importlib.import_module(obj.__module__)
++                mod_path = cls_path.split('.')
++                cls = ft.reduce(getattr, mod_path, mod)
++            else:
++                cls = obj.__globals__[cls_path]
++                print(f"  cls from globals: {cls}")
++        except Exception as e:
++            print(f"  Exception: {type(e).__name__}: {e}")
++            cls_is_owner = False
++        else:
++            print(f"  cls: {cls}")
++            print(f"  hasattr(cls, name): {hasattr(cls, name)}")
++            print(f"  name in cls.__dict__: {name in cls.__dict__}")
++            cls_is_owner = (cls and hasattr(cls, name) and name in cls.__dict__)
++    
++    print(f"  cls_is_owner: {cls_is_owner}")
++    
++    if what == 'module' or cls_is_owner:
++        print(f"  Condition (what == 'module' or cls_is_owner): {what == 'module' or cls_is_owner}")
++        is_init = (name == '__init__')
++        inc_init = app.config.napoleon_include_init_with_doc
++        print(f"  is_init: {is_init}, inc_init: {inc_init}")
++        if is_init and inc_init:
++            print(f"  Should return False")
++        else:
++            print(f"  Will return None")
++    else:
++        print(f"  Will return None (because condition is False)")
++else:
++    print(f"  Will return None (condition not met)")
+diff --git a/test_repro6.py b/test_repro6.py
+new file mode 100644
+index 000000000..dff593c47
+--- /dev/null
++++ b/test_repro6.py
+@@ -0,0 +1,53 @@
++"""Test script to investigate the hasattr issue."""
++
++import functools
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """Initialize the trainer."""
++        pass
++
++# Simulate the _skip_member logic
++obj = DistributedTrainerReplicated.__init__
++cls_path = 'DistributedTrainerReplicated'
++
++# Get cls from obj.__globals__
++cls = obj.__globals__[cls_path]
++
++print(f"obj: {obj}")
++print(f"cls: {cls}")
++print(f"obj.__globals__: {obj.__globals__}")
++
++# Check if cls is the same as DistributedTrainerReplicated
++print(f"\ncls is DistributedTrainerReplicated: {cls is DistributedTrainerReplicated}")
++print(f"cls == DistributedTrainerReplicated: {cls == DistributedTrainerReplicated}")
++
++# Check if cls has __dict__
++print(f"\ncls.__dict__: {cls.__dict__}")
++print(f"'__init__' in cls.__dict__: {'__init__' in cls.__dict__}")
++
++# Check if hasattr works
++name = '__init__'
++print(f"\nhasattr(cls, name): {hasattr(cls, name)}")
++
++# Try to access the attribute
++try:
++    attr = getattr(cls, name)
++    print(f"getattr(cls, name): {attr}")
++except AttributeError as e:
++    print(f"getattr(cls, name) raised AttributeError: {e}")
++
++# Check if the class has __init__ in its __dict__
++print(f"\n'__init__' in cls.__dict__: {'__init__' in cls.__dict__}")
++
++# Check if the class's __init__ is the same as obj
++print(f"cls.__dict__['__init__'] is obj: {cls.__dict__['__init__'] is obj}")
+diff --git a/test_repro7.py b/test_repro7.py
+new file mode 100644
+index 000000000..751e95a30
+--- /dev/null
++++ b/test_repro7.py
+@@ -0,0 +1,66 @@
++"""Test script to investigate the hasattr issue in the context of _skip_member."""
++
++import functools
++import sys
++
++def my_decorator(func):
++    @functools.wraps(func)
++    def wrapper(*args, **kwargs):
++        return func(*args, **kwargs)
++    return wrapper
++
++class DistributedTrainerReplicated:
++    """A test class with decorated __init__."""
++    
++    @my_decorator
++    def __init__(self):
++        """Initialize the trainer."""
++        pass
++
++# Simulate the _skip_member logic
++obj = DistributedTrainerReplicated.__init__
++cls_path = 'DistributedTrainerReplicated'
++
++# Get cls from obj.__globals__
++cls = obj.__globals__[cls_path]
++
++print(f"obj: {obj}")
++print(f"cls: {cls}")
++print(f"obj.__globals__: {obj.__globals__}")
++
++# Check if cls is the same as DistributedTrainerReplicated
++print(f"\ncls is DistributedTrainerReplicated: {cls is DistributedTrainerReplicated}")
++print(f"cls == DistributedTrainerReplicated: {cls == DistributedTrainerReplicated}")
++
++# Check if cls has __dict__
++print(f"\ncls.__dict__: {cls.__dict__}")
++print(f"'__init__' in cls.__dict__: {'__init__' in cls.__dict__}")
++
++# Check if hasattr works
++name = '__init__'
++print(f"\nhasattr(cls, name): {hasattr(cls, name)}")
++
++# Try to access the attribute
++try:
++    attr = getattr(cls, name)
++    print(f"getattr(cls, name): {attr}")
++except AttributeError as e:
++    print(f"getattr(cls, name) raised AttributeError: {e}")
++
++# Check if the class has __init__ in its __dict__
++print(f"\n'__init__' in cls.__dict__: {'__init__' in cls.__dict__}")
++
++# Check if the class's __init__ is the same as obj
++print(f"cls.__dict__['__init__'] is obj: {cls.__dict__['__init__'] is obj}")
++
++# Now let's check if the issue is with the importlib approach
++print("\n--- Testing importlib approach ---")
++import importlib
++mod = importlib.import_module(obj.__module__)
++mod_path = cls_path.split('.')
++cls2 = functools.reduce(getattr, mod_path, mod)
++print(f"cls2: {cls2}")
++print(f"cls2 is DistributedTrainerReplicated: {cls2 is DistributedTrainerReplicated}")
++print(f"cls2.__dict__: {cls2.__dict__}")
++print(f"'__init__' in cls2.__dict__: {'__init__' in cls2.__dict__}")
++print(f"hasattr(cls2, name): {hasattr(cls2, name)}")

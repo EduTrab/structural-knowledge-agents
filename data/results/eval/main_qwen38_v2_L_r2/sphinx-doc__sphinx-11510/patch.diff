@@ -1,0 +1,77 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..6f9ea5fca 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,9 +1,10 @@
+ from __future__ import annotations
+ 
++import os
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+ 
+-from docutils import nodes
++from docutils import io, nodes
+ from docutils.parsers.rst import directives
+ from docutils.parsers.rst.directives.admonitions import BaseAdmonition
+ from docutils.parsers.rst.directives.misc import Class
+@@ -362,6 +363,13 @@ class Only(SphinxDirective):
+             memo.section_level = surrounding_section_level
+ 
+ 
++class _IncludedFileInput(io.StringInput):
++    """A StringInput providing ``readlines()`` like FileInput does."""
++
++    def readlines(self) -> list[str]:
++        return self.read().splitlines(True)
++
++
+ class Include(BaseInclude, SphinxDirective):
+     """
+     Like the standard "Include" directive, but interprets absolute paths
+@@ -376,7 +384,45 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # Emit "source-read" event to allow modification of the
++        # source of the included file (see #10556)
++        settings = self.state.document.settings
++        if not settings.file_insertion_enabled:
++            return super().run()
++        try:
++            file_input = io.FileInput(source_path=filename,
++                                      encoding=self.options.get('encoding',
++                                                                settings.input_encoding),
++                                      error_handler=settings.input_encoding_error_handler)
++            source = file_input.read()
++        except (OSError, UnicodeError):
++            # let the base directive report the error
++            return super().run()
++
++        arg = [source]
++        self.env.events.emit('source-read', rel_filename, arg)
++        if arg[0] == source:
++            return super().run()
++
++        # The source has been modified.
++        # To let the base directive use it, temporarily replace
++        # docutils.io.FileInput with a function returning the
++        # modified source for the included file.
++        modified_source = arg[0]
++        original_file_input = io.FileInput
++
++        def patched_file_input(*args: Any, **kwargs: Any) -> io.Input:
++            if not args and 'source_path' in kwargs and \
++               os.path.abspath(str(kwargs['source_path'])) == os.path.abspath(filename):
++                return _IncludedFileInput(source=modified_source, **kwargs)
++            return original_file_input(*args, **kwargs)
++
++        io.FileInput = patched_file_input
++        try:
++            return super().run()
++        finally:
++            io.FileInput = original_file_input
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

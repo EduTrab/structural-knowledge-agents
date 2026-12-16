@@ -1,0 +1,55 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..ed884ae05 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -516,25 +516,29 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     module = ast.parse('def func' + signature + ': pass')
+     definition = cast(ast.FunctionDef, module.body[0])  # type: ignore
+ 
+-    # parameters
+     args = definition.args
+     params = []
+ 
++    # Combine positional‑only and regular positional arguments while handling defaults.
++    combined_args = []  # List[Tuple[str, int, ast.arg]]
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
+-            annotation = ast_unparse(arg.annotation) or Parameter.empty
+-            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
+-
+-    for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++        for arg in args.posonlyargs:  # type: ignore[attr-defined]
++            combined_args.append((arg.arg, Parameter.POSITIONAL_ONLY, arg))
++    for arg in args.args:
++        combined_args.append((arg.arg, Parameter.POSITIONAL_OR_KEYWORD, arg))
++
++    defaults = list(args.defaults)
++    total = len(combined_args)
++    num_defaults = len(defaults)
++
++    for idx, (name, kind, ast_arg) in enumerate(combined_args):
++        if idx >= total - num_defaults:
++            default_node = defaults[idx - (total - num_defaults)]
++            default = ast_unparse(default_node) or Parameter.empty
+         else:
+             default = Parameter.empty
+-
+-        annotation = ast_unparse(arg.annotation) or Parameter.empty
+-        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
++        annotation = ast_unparse(ast_arg.annotation) or Parameter.empty
++        params.append(Parameter(name, kind, default=default, annotation=annotation))
+ 
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
+@@ -557,6 +561,7 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     return inspect.Signature(params, return_annotation=return_annotation)
+ 
+ 
++
+ class Signature:
+     """The Signature object represents the call signature of a callable object and
+     its return annotation.

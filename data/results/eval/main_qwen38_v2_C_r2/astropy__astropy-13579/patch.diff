@@ -1,0 +1,52 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..6e3e04e4d 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -158,7 +158,7 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         """
+         Information describing the dropped world dimensions.
+         """
+-        world_coords = self._pixel_to_world_values_all(*[0]*len(self._pixel_keep))
++        world_values = self._dropped_world_values
+         dropped_info = defaultdict(list)
+ 
+         for i in range(self._wcs.world_n_dim):
+@@ -172,7 +172,7 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+             wao_classes = self._wcs.world_axis_object_classes
+             wao_components = self._wcs.world_axis_object_components
+ 
+-            dropped_info["value"].append(world_coords[i])
++            dropped_info["value"].append(world_values[i])
+             dropped_info["world_axis_names"].append(self._wcs.world_axis_names[i])
+             dropped_info["world_axis_physical_types"].append(self._wcs.world_axis_physical_types[i])
+             dropped_info["world_axis_units"].append(self._wcs.world_axis_units[i])
+@@ -242,16 +242,28 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+         return world_arrays
+ 
++    @lazyproperty
++    def _dropped_world_values(self):
++        """
++        The raw (native unit) values of the world dimensions that have been
++        dropped by slicing, evaluated at the pixel where the slice was taken.
++        """
++        world_coords = self._pixel_to_world_values_all(*[0]*len(self._pixel_keep))
++        return {iworld: world_coords[iworld]
++                for iworld in range(self._wcs.world_n_dim)
++                if iworld not in self._world_keep}
++
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++        dropped_world_values = self._dropped_world_values
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(dropped_world_values[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

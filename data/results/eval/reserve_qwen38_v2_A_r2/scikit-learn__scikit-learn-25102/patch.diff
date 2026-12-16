@@ -1,0 +1,90 @@
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6a..4478642f3 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -1,5 +1,7 @@
+ from functools import wraps
+ 
++import numpy as np
++
+ from scipy.sparse import issparse
+ 
+ from . import check_pandas_support
+@@ -7,11 +9,42 @@ from .._config import get_config
+ from ._available_if import available_if
+ 
+ 
++def _preserve_dtypes(data_to_wrap, dtypes):
++    """Cast the columns of `data_to_wrap` to the dtypes found in `dtypes`.
++
++    Only the dtypes for columns that are present in both `data_to_wrap` and
++    `dtypes` are applied. This is useful when the output only contains a subset
++    of the columns of the original input (e.g. feature selection transformers).
++
++    Parameters
++    ----------
++    data_to_wrap : DataFrame
++        The pandas DataFrame to cast the dtypes of.
++
++    dtypes : dict or pandas.Series
++        Mapping from column names to dtype, typically the dtypes of the original
++        input.
++
++    Returns
++    -------
++    data_to_wrap : DataFrame
++        The input DataFrame with the matching columns cast to the provided
++        dtypes.
++    """
++    dtypes_to_apply = {
++        col: dtype for col, dtype in dtypes.items() if col in data_to_wrap.columns
++    }
++    if dtypes_to_apply:
++        data_to_wrap = data_to_wrap.astype(dtypes_to_apply, copy=False)
++    return data_to_wrap
++
++
+ def _wrap_in_pandas_container(
+     data_to_wrap,
+     *,
+     columns,
+     index=None,
++    dtypes=None,
+ ):
+     """Create a Pandas DataFrame.
+ 
+@@ -36,6 +69,11 @@ def _wrap_in_pandas_container(
+     index : array-like, default=None
+         Index for data.
+ 
++    dtypes : dict or None, default=None
++        Mapping from column names to dtype to cast the columns of the resulting
++        DataFrame to. Only dtypes for columns that are present in the resulting
++        DataFrame are applied.
++
+     Returns
+     -------
+     dataframe : DataFrame
+@@ -57,6 +95,14 @@ def _wrap_in_pandas_container(
+             data_to_wrap.columns = columns
+         if index is not None:
+             data_to_wrap.index = index
++        if dtypes is not None:
++            data_to_wrap = _preserve_dtypes(data_to_wrap, dtypes)
++        return data_to_wrap
++
++    if isinstance(data_to_wrap, np.ndarray):
++        data_to_wrap = pd.DataFrame(data_to_wrap, index=index, columns=columns)
++        if dtypes is not None:
++            data_to_wrap = _preserve_dtypes(data_to_wrap, dtypes)
+         return data_to_wrap
+ 
+     return pd.DataFrame(data_to_wrap, index=index, columns=columns)
+@@ -131,6 +177,7 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
++        dtypes=getattr(original_input, "dtypes", None),
+     )
+ 
+ 

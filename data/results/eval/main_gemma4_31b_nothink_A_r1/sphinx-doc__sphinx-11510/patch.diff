@@ -1,0 +1,58 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..3997be55d 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,6 +1,8 @@
+ from __future__ import annotations
+ 
+ import re
++import tempfile
++import os
+ from typing import TYPE_CHECKING, Any, cast
+ 
+ from docutils import nodes
+@@ -369,16 +371,41 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+ 
++        # To support "source-read" event for included files, we need to 
++        # trigger it and use the modified content.
++        try:
++            with open(filename, 'r', encoding=self.state.document.settings.input_encoding) as f:
++                original_content = f.read()
++        except OSError:
++            return super().run()
++
++        # Emit "source-read" event
++        docname = self.env.project.path2doc(filename) or self.env.docname
++        arg = [original_content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        if content == original_content:
++            return super().run()
+ 
++        # Use a temporary file with the modified content
++        with tempfile.NamedTemporaryFile(mode='w', encoding=self.state.document.settings.input_encoding, delete=False) as tmp:
++            tmp.write(content)
++            tmp_path = tmp.name
++
++        try:
++            self.arguments[0] = tmp_path
++            return super().run()
++        finally:
++            if os.path.exists(tmp_path):
++                os.unlink(tmp_path)
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+     directives.register_directive('sectionauthor', Author)

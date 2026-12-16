@@ -1,0 +1,50 @@
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..a31fe4dce 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -9,6 +9,7 @@
+ """
+ 
+ import json
++import posixpath
+ import queue
+ import re
+ import socket
+@@ -208,12 +209,36 @@ class CheckExternalLinksBuilder(Builder):
+                 else:
+                     return 'redirected', new_url, 0
+ 
++        def check_local() -> Tuple[str, str, int]:
++            # the link points to a local (internal) target.
++            # Check whether the target document exists.
++            if '#' in uri:
++                _uri, _ = uri.split('#', 1)
++            else:
++                _uri = uri
++            if not _uri:
++                return 'unchecked', '', 0
++
++            # resolve the target relative to the current document
++            target = posixpath.normpath(
++                posixpath.join(posixpath.dirname(docname), _uri))
++            # strip the file extension (if any)
++            target = posixpath.splitext(target)[0]
++
++            if target in self.env.found_docs:
++                return 'working', '', 0
++            else:
++                return 'broken', __('Document was not found: %s') % uri, 0
++
+         def check() -> Tuple[str, str, int]:
+             # check for various conditions without bothering the network
+             if len(uri) == 0 or uri.startswith(('#', 'mailto:', 'ftp:')):
+                 return 'unchecked', '', 0
+             elif not uri.startswith(('http:', 'https:')):
+-                return 'local', '', 0
++                status, info, code = check_local()
++                if status == 'broken':
++                    self.broken[uri] = info
++                return status, info, code
+             elif uri in self.good:
+                 return 'working', 'old', 0
+             elif uri in self.broken:

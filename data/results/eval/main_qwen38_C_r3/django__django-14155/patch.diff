@@ -1,0 +1,47 @@
+diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py
+index 9b00e24509..2d2d79c7aa 100755
+--- a/django/urls/resolvers.py
++++ b/django/urls/resolvers.py
+@@ -45,6 +45,11 @@ class ResolverMatch:
+         self.namespaces = [x for x in namespaces if x] if namespaces else []
+         self.namespace = ':'.join(self.namespaces)
+ 
++        if isinstance(func, functools.partial):
++            # A partial function wraps another function. Unwrap it so that
++            # the underlying function is used to build the func path.
++            func = func.func
++
+         if not hasattr(func, '__name__'):
+             # A class-based view
+             self._func_path = func.__class__.__module__ + '.' + func.__class__.__name__
+@@ -59,9 +64,27 @@ class ResolverMatch:
+         return (self.func, self.args, self.kwargs)[index]
+ 
+     def __repr__(self):
+-        return "ResolverMatch(func=%s, args=%s, kwargs=%s, url_name=%s, app_names=%s, namespaces=%s, route=%s)" % (
+-            self._func_path, self.args, self.kwargs, self.url_name,
+-            self.app_names, self.namespaces, self.route,
++        if isinstance(self.func, functools.partial):
++            # Reveal the wrapped function and the arguments it was called
++            # with so that partial views are easier to debug.
++            args = [repr(self.func.func)]
++            args.extend(map(repr, self.func.args))
++            args.extend("%s=%r" % (k, v) for k, v in self.func.keywords.items())
++            func_repr = "functools.partial(%s)" % ", ".join(args)
++        else:
++            func_repr = self._func_path
++        return (
++            "ResolverMatch(func=%s, args=%s, kwargs=%s, url_name=%s, "
++            "app_names=%s, namespaces=%s, route=%s)"
++            % (
++                func_repr,
++                self.args,
++                self.kwargs,
++                self.url_name,
++                self.app_names,
++                self.namespaces,
++                self.route,
++            )
+         )
+ 
+ 

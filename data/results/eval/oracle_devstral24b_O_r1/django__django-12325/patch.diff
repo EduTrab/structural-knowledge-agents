@@ -1,0 +1,41 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 8ea6c05ef9..953f90e476 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -192,7 +192,7 @@ class ModelBase(type):
+             new_class._meta.concrete_model = new_class
+ 
+         # Collect the parent links for multi-table inheritance.
+-        parent_links = {}
++        parent_links = {}  # Maps model tuple to list of OneToOneField instances
+         for base in reversed([new_class] + parents):
+             # Conceptually equivalent to `if base is Model`.
+             if not hasattr(base, '_meta'):
+@@ -204,7 +204,10 @@ class ModelBase(type):
+             for field in base._meta.local_fields:
+                 if isinstance(field, OneToOneField):
+                     related = resolve_relation(new_class, field.remote_field.model)
+-                    parent_links[make_model_tuple(related)] = field
++                    model_tuple = make_model_tuple(related)
++                    if model_tuple not in parent_links:
++                        parent_links[model_tuple] = []
++                    parent_links[model_tuple].append(field)
+ 
+         # Track fields inherited from base models.
+         inherited_attributes = set()
+@@ -237,7 +240,14 @@ class ModelBase(type):
+                 base = base._meta.concrete_model
+                 base_key = make_model_tuple(base)
+                 if base_key in parent_links:
+-                    field = parent_links[base_key]
++                    # Prefer the field with parent_link=True if available
++                    fields = parent_links[base_key]
++                    field = None
++                    for f in fields:
++                        if f.remote_field.parent_link:
++                            field = f
++                            break
++                    field = field or fields[0]  # Fallback to first if none has parent_link=True
+                 elif not is_proxy:
+                     attr_name = '%s_ptr' % base._meta.model_name
+                     field = OneToOneField(

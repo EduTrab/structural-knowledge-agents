@@ -1,0 +1,46 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..597b31ca7 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -369,16 +369,34 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
+-            # docutils "standard" includes, do not do path processing
+-            return super().run()
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
++                # docutils "standard" includes, do not do path processing
++                return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+-
+-
++        import docutils.io
++        original_read = docutils.io.FileInput.read
++        env = self.env
++        def patched_read(file_input):
++                content = original_read(file_input)
++                try:
++                        rel_path, _ = env.relfn2path(file_input.source_path)
++                        docname = rel_path
++                        for suffix in env.config.source_suffix:
++                                if docname.endswith(suffix):
++                                        docname = docname[: -len(suffix)]
++                                        break
++                        arg = [content]
++                        env.events.emit('source-read', docname, arg)
++                        return arg[0]
++                except Exception:
++                        return content
++        docutils.io.FileInput.read = patched_read
++        try:
++                return super().run()
++        finally:
++                docutils.io.FileInput.read = original_read
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+     directives.register_directive('sectionauthor', Author)

@@ -1,0 +1,117 @@
+diff --git a/sympy/core/function.py b/sympy/core/function.py
+index 3f7374fe6..be6933fac 100644
+--- a/sympy/core/function.py
++++ b/sympy/core/function.py
+@@ -79,11 +79,9 @@ def _coeff_isneg(a):
+ 
+     """
+ 
+-    if a.is_Mul:
++    if a.is_Mul or a.is_MatMul:
+         a = a.args[0]
+     return a.is_Number and a.is_negative
+-
+-
+ class PoleError(Exception):
+     pass
+ 
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..e21d0ef47 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,18 +1477,35 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
++        from sympy.core.function import _coeff_isneg
+         terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
++        tex = ""
++        for i, term in enumerate(terms):
++            if i == 0:
++                pass
++            elif _coeff_isneg(term):
++                tex += " - "
++                term = -term
++            else:
++                tex += " + "
++            term_tex = self._print(term)
++            if self._needs_add_brackets(term):
++                term_tex = r"\left(%s\right)" % term_tex
++            tex += term_tex
+         return tex
+ 
+     def _print_MatMul(self, expr):
+-        from sympy import Add, MatAdd, HadamardProduct
+-
+-        def parens(x):
+-            if isinstance(x, (Add, MatAdd, HadamardProduct)):
+-                return r"\left(%s\right)" % self._print(x)
+-            return self._print(x)
+-        return ' '.join(map(parens, expr.args))
++        coeff, matrices = expr.as_coeff_matrices()
++        if coeff == 1:
++            res = ' '.join([self.parenthesize(arg, precedence(expr))
++                for arg in matrices])
++        elif coeff == -1:
++            res = '-' + ' '.join([self.parenthesize(arg, precedence(expr))
++                for arg in matrices])
++        else:
++            res = self.parenthesize(coeff, precedence(expr)) + ' ' + ' '.join([self.parenthesize(arg, precedence(expr))
++                for arg in matrices])
++        return res
+ 
+     def _print_Mod(self, expr, exp=None):
+         if exp is not None:
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..c957bddc4 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -304,16 +304,43 @@ def _print_Mul(self, expr):
+             return sign + '*'.join(a_str) + "/(%s)" % '*'.join(b_str)
+ 
+     def _print_MatMul(self, expr):
+-        return '*'.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        coeff, matrices = expr.as_coeff_matrices()
++        if coeff == 1:
++            res = '*'.join([self.parenthesize(arg, precedence(expr))
++                for arg in matrices])
++        elif coeff == -1:
++            res = '-' + '*'.join([self.parenthesize(arg, precedence(expr))
++                for arg in matrices])
++        else:
++            res = self.parenthesize(coeff, precedence(expr)) + '*'.join([self.parenthesize(arg, precedence(expr))
++                for arg in matrices])
++        return res
+ 
+     def _print_HadamardProduct(self, expr):
+         return '.*'.join([self.parenthesize(arg, precedence(expr))
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        terms = list(expr.args)
++        PREC = precedence(expr)
++        l = []
++        for term in terms:
++            t = self._print(term)
++            if t.startswith('-'):
++                sign = "-"
++                t = t[1:]
++            else:
++                sign = "+"
++            if precedence(term) < PREC:
++                l.extend([sign, "(%s)" % t])
++            else:
++                l.extend([sign, t])
++        if not l:
++            return ""
++        sign = l.pop(0)
++        if sign == '+':
++            sign = ""
++        return sign + ' '.join(l)
+ 
+     def _print_NaN(self, expr):
+         return 'nan'

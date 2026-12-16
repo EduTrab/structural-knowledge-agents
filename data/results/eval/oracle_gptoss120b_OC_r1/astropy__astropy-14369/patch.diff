@@ -1,0 +1,37 @@
+diff --git a/astropy/units/format/cds.py b/astropy/units/format/cds.py
+index 307e987ed..1208b7fe6 100644
+--- a/astropy/units/format/cds.py
++++ b/astropy/units/format/cds.py
+@@ -182,13 +182,22 @@ class CDS(Base):
+         def p_division_of_units(p):
+             """
+             division_of_units : DIVISION unit_expression
+-                              | unit_expression DIVISION combined_units
++                              | combined_units DIVISION unit_expression
+             """
++            # The original implementation used ``unit_expression DIVISION combined_units``
++            # which caused the parser to treat successive divisions as right‑associative.
++            # For example ``J/m/s`` was interpreted as ``J/(m/s)`` resulting in ``J s / m``.
++            # The CDS standard expects divisions to be left‑associative, i.e. ``(J/m)/s``
++            # which yields ``J/(m s)``.  By changing the rule to ``combined_units DIVISION unit_expression``
++            # we accumulate divisions from the left, matching the expected behaviour.
+             if len(p) == 3:
++                # ``/unit`` – treat as unit to the power -1
+                 p[0] = p[2] ** -1
+             else:
++                # ``combined_units / unit_expression`` – left‑associative division
+                 p[0] = p[1] / p[3]
+ 
++
+         def p_unit_expression(p):
+             """
+             unit_expression : unit_with_power
+@@ -260,7 +269,7 @@ class CDS(Base):
+         def p_error(p):
+             raise ValueError()
+ 
+-        return parsing.yacc(tabmodule="cds_parsetab", package="astropy/units")
++        return parsing.yacc(tabmodule="cds_parsetab2", package="astropy/units")
+ 
+     @classmethod
+     def _get_unit(cls, t):

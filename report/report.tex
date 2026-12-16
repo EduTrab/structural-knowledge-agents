@@ -1,0 +1,289 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[a4paper,margin=2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\usepackage{fancyvrb}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\parskip}{4pt}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\graphicspath{{../data/results/final/figures/}}
+
+\title{From Code Understanding to Precise Edits:\\Does Structural Knowledge Help LLM Coding Agents?}
+\author{Eduardo Trabattoni\\\small Neural Code Analysis 2026, USI (one-student project)}
+\date{16 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+LLM coding assistants can fix real bugs, but they may overlook dependencies, duplicate existing code, or change more than necessary. I asked whether knowing how the code is connected (who calls a function, what it calls, what it writes) helps them. Part~1 measures how well 7 open LLMs answer such structural questions. Part~2 gives a coding agent the structure of the code it must change, extracted by the LLM or by static tools, on 30 SWE-bench Verified tasks. Across 2{,}760 agent runs, structure adds nothing beyond telling the agent where to look (pooled effect $-0.4$ points, 95\% CI $\pm 2.5$). Where to look does help, but only models that reason. The agents' real limits lie elsewhere: they already find the right file and write patches of the right size. Strong models fail by submitting a wrong fix; weaker ones keep working until the step limit, and in a longer rerun a third of those still running at step 75 already had a passing fix they had not submitted. Finally, how well a model answers structural questions does not predict how well it repairs code.
+\end{abstract}
+
+\section{Introduction}
+LLM agents now resolve a large share of real GitHub issues~\cite{swebench,sweagent}, but their edits are not always precise. They may miss a dependency, re-implement a function that already exists, or touch more code than the issue requires. One plausible cause is that the agent does not understand how the code around the change is connected. Program analysis can compute exactly that: the callers of a function, the functions it calls, the variables it writes. If an agent received this information before editing, would it make correct and smaller fixes?
+
+Code understanding and code repair are usually studied apart. CoRe~\cite{core} tests whether LLMs understand dependences in small programs; SWE-bench~\cite{swebench} tests whether agents fix issues in real repositories. This project links the two. Part~1 measures what models know about structure. Part~2 gives that structure to an agent and measures whether it repairs better. Following the course staff's feedback on my proposal, Part~2 uses an explicit \emph{localize $\rightarrow$ extract $\rightarrow$ fix} pipeline~\cite{genloc}, plus oracle arms that give the true location, so that the value of the structure can be separated from the quality of the localization.
+
+Three research questions guide the study:
+\begin{itemize}\setlength\itemsep{0pt}
+\item \textbf{RQ1 (knowledge).} How well do LLMs recover dependences, information flow and call graphs of Python code?
+\item \textbf{RQ2 (repair).} Does giving an agent the structure of the code it must change make its fixes more often correct, or smaller, beyond telling it where that code is? Does it matter who extracts the structure, the LLM or a static tool?
+\item \textbf{RQ3 (link).} Do models that know structure better also repair better?
+\end{itemize}
+
+The short answer to RQ2 and RQ3 is no. The report follows one thread. Section~\ref{sec:design} describes the study. Section~\ref{sec:results} first shows what models know (RQ1) and that giving them structure does not help (RQ2), then checks that this null result is trustworthy, and then asks what does limit the agents: where they look, how large their edits are, and why they fail. It ends with the link between knowing and repairing (RQ3). Section~\ref{sec:discussion} puts the pieces together.
+
+\section{Study design}
+\label{sec:design}
+
+\subsection{Part 1: what models know about structure}
+I use two benchmarks with verified answers, so every error is the model's. \textbf{CoRe Lite (Python)}~\cite{core} asks 519 yes/no questions on 60 functions: does statement $a$ depend on statement $b$ (data or control), and can information flow from $x$ to $y$? Always answering the majority class gives 52\%. \textbf{The PyCG micro-benchmark}~\cite{pycg} has 636 small programs with exact call graphs; the model writes the call graph and I score edge F1. Calls are also the main content of the structure that Part~2 gives the agent.
+
+\subsection{Part 2: giving structure to an agent}
+\textbf{Agent and tasks.} The agent is mini-SWE-agent~\cite{sweagent}, which only has a shell, so differences between runs come from the information it receives, not from its tools. It works on 30 SWE-bench Verified tasks~\cite{swebench} from 7 repositories, drawn at random and frozen before any run, 10 per difficulty level. Fixes are checked with the official tests.
+
+\textbf{Arms.} Every arm with context first runs a short localization step, shared by L, B and C, so they start from the same functions:
+
+\noindent{\small
+\begin{tabularx}{\linewidth}{@{}l>{\raggedright\arraybackslash}p{3.3cm}L@{}}
+\toprule
+Arm & Location given & Structure given before the fix \\
+\midrule
+A & none & none (plain agent) \\
+L & the model's own localization & none \\
+B & same as L & callers, calls and written variables of the localized functions, \emph{extracted by the same LLM} \\
+C & same as L & the same facts, \emph{extracted by static tools} (PyCG for callers, Python \texttt{ast} for calls and writes) \\
+O & true (gold) functions & none: what a perfect localization is worth \\
+OC / OB & true (gold) functions & tool structure / LLM structure \\
+\bottomrule
+\end{tabularx}}
+
+\noindent This is what the agent receives in arm C (Qwen3.8, task sphinx-doc\_\_sphinx-7454, abridged):
+
+\begin{Verbatim}[frame=single,fontsize=\footnotesize]
+Likely files: sphinx/domains/python.py
+Likely functions: sphinx/domains/python.py::_parse_annotation
+Structure of the localized code:
+- sphinx/domains/python.py::_parse_annotation(annotation)
+    calls: ast_parse, enumerate, isinstance, make_xref, str, unparse
+    called by: ...::PyObject.handle_signature, ...::_parse_arglist
+    writes: i, node, result, result[], tree
+\end{Verbatim}
+
+\textbf{What stays the same.} Everything except this block is identical across arms: model, prompt, sampling, sandbox, evaluator, and a 75-step budget for the fix that I fixed in advance for every model. B and C use the same format and length cap, so they differ only in \emph{who} extracted the facts. Before choosing C's tools I tested them like the LLMs: on 25 real functions from the tasks, PyCG and \texttt{ast} together recover calls, callers and writes with F1 .96, against .94 for the LLM's own extraction. B and C therefore compare two good extractors.
+
+\textbf{Models.} Seven open models vary in family, size and reasoning (Table~\ref{tab:models}): five have a thinking phase, the two Mistral models do not. Each model runs every arm twice on every task: 1{,}680 runs for A, L, B and C, plus 1{,}080 for the oracle arms, 2{,}760 in total.
+
+\textbf{Analysis.} The unit is the task: every comparison between arms is paired by task, and repeats are averaged. I test each comparison within each model and pool across models with a random-effects meta-analysis~\cite{dersimonian}. The main tests were written down before the runs; analyses added after seeing the data are marked \emph{exploratory}.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Models know structure, but unevenly (RQ1)}
+All seven models answer most dependence questions correctly, with CoRe accuracies between .64 and .89 against a 52\% baseline (Table~\ref{tab:models}). Information flow is the hardest property. Call graphs separate the models more: the reasoning models reach PyCG F1 .72--.88, the two Mistral models only .40--.43. The errors have a pattern. Reasoning models are cautious and miss dependences rather than invent them, while Ministral answers ``dependent'' almost regardless of the code. And which question is asked matters more than which model answers: the question explains 41\% of the variance in correctness, the model 5\%.
+
+So the models do know a fair amount about structure. Does handing them that structure help them repair code?
+
+\begin{table}[t]
+\centering\small
+\caption{Part~1 scores and Part~2 resolve rates per model (60 runs per cell). CoRe: accuracy on 519 dependence questions (baseline .52). PyCG: call-graph F1 on 636 programs. OB was run for four models.}
+\label{tab:models}
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}llccc|cccc|ccc@{}}
+\toprule
+Model & family, size & thinking & CoRe & PyCG & A & L & B & C & O & OC & OB \\
+\midrule
+Qwen3.8-27B & Qwen, medium & yes & .88 & .88 & .60 & .67 & .65 & .62 & .62 & .65 & -- \\
+Gemma-4-31B & Gemma, medium & yes & .89 & .86 & .50 & .62 & .60 & .55 & .63 & .63 & .55 \\
+gpt-oss-120b & OpenAI, large & yes & .87 & .84 & .27 & .25 & .32 & .28 & .37 & .32 & .42 \\
+Qwen3.5-9B & Qwen, small & yes & .78 & .72 & .22 & .28 & .38 & .30 & .27 & .33 & .28 \\
+Gemma-4-12B & Gemma, small & yes & .89 & .83 & .13 & .23 & .25 & .22 & .27 & .27 & .30 \\
+Devstral-24B & Mistral, medium & no & .73 & .43 & .37 & .35 & .32 & .40 & .38 & .40 & -- \\
+Ministral-8B & Mistral, small & no & .68 & .40 & .12 & .05 & .05 & .00 & .08 & .15 & -- \\
+\midrule
+All (2{,}760 runs) & & & & & .31 & .35 & .37 & .34 & .37 & .39 & .39 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Giving the agent structure does not help (RQ2)}
+It does not. Figure~\ref{fig:effects} shows every comparison per model and pooled. Adding the structure to the agent's own localization changes the resolve rate by $-0.4$ points on average over the seven models (B$-$L), with a 95\% confidence interval of $\pm 2.5$ points. Tool-extracted structure does no better (C$-$L, $-2.9$ points), and neither does structure added to the \emph{true} location (OC$-$O and OB$-$O, both near zero). The result is the same in every model.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.92\linewidth]{fig1_effects.png}
+\caption{Effect of each kind of context, per model and pooled: difference in resolve rate with 95\% CI, paired by task. The four structure comparisons are centred on zero; the location comparisons are positive for the reasoning models.}
+\label{fig:effects}
+\end{figure}
+
+The more accurate structure does not help more either. The static tools find callers far more accurately than the LLM (F1 .98 vs .35), yet arm C is, if anything, slightly worse than B. What matters is not the quality of the facts.
+
+\subsection{Can we trust the null result?}
+A null result is only convincing if the obvious explanations for it can be ruled out. Table~\ref{tab:null} lists them. Two deserve a word. First, B and C differ from L only when the localization actually found code; otherwise the three arms get identical prompts, which happened often for some models. Restricting the analysis to runs that did receive structure gives the same result. Second, the agents did not ignore the block: they mention its callers and fields before any tool output has shown them, much more often than agents that never saw it. They read the structure; it just does not change whether they succeed.
+
+\begin{table}[t]
+\centering\small
+\caption{Ruling out the usual explanations for the null result (differences in resolve rate, 95\% CI).}
+\label{tab:null}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}L@{}}
+\toprule
+Possible explanation & What the data show \\
+\midrule
+Not enough data & pooled B$-$L $-.004$ [$-.029$, $+.021$]; an effect of 3.6 points would have been detected \\
+The structure was rarely delivered & runs that received it: B$-$L $-.019$ [$-.049$, $+.010$], C$-$L $-.048$ [$-.101$, $+.006$] \\
+The localization was wrong & on the true location: OC$-$O $+.023$ [$-.013$, $+.060$], OB$-$O $-.005$ [$-.068$, $+.058$] \\
+The tests are too weak & stricter SWE-ABS tests~\cite{sweabs}: B$-$L $+.012$ [$-.026$, $+.049$] \\
+One model drives the result & leaving out any one model: B$-$L stays between $-.009$ and $+.014$ \\
+The agent ignored the block & it names the block's callers and fields .49 (B) and .67 (C) times per run, vs .20--.38 without the block (exploratory) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{How large is chance?} The identical-prompt runs also give a free placebo: any difference between L, B and C there is pure sampling noise. For a single model, this noise reaches \textbf{21 points} (Figure~\ref{fig:noise}). Over the 1{,}680 runs of the main grid, the task explains 36\% of the variance in success and the arm only 0.2\%. This explains the one apparent structure gain in the data, $+17$ points for Qwen3.5-9B: its B, L and C prompts were identical in almost every run, so the gain is noise. With 30 tasks, single-model differences below about 20 points should not be interpreted.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.49\linewidth]{fig3_placebo.png}\hfill
+\includegraphics[width=.49\linewidth]{fig2_variance.png}
+\caption{Left: differences between arms that received \emph{identical} prompts (placebo) look the same as differences where structure was delivered. Right: share of variance in success; the arm explains almost nothing.}
+\label{fig:noise}
+\end{figure}
+
+The null result holds. But my starting point was that agents edit too much. Was there anything for structure to improve?
+
+\subsection{The agents' edits were already the right size}
+Mostly not. I compared each patch with the real fix of the same issue. The median patch changes 6 lines, against 8 in the real fix; two thirds are no larger than the real fix, and only 16\% are more than twice as large. Correct patches have exactly the size of the real fix, in every arm, and only 7\% of patches touch a source file the real fix does not (exploratory). On these tasks, oversized edits are the exception, so structure had little to make smaller, and indeed the arms do not differ in patch size.
+
+If structure is not what the agents need, what is?
+
+\subsection{What helps: knowing where to look, for models that reason}
+\label{sec:loc}
+The location. For the five models with a thinking phase, the true location adds 9 points and their own localization 8 points, consistently across models (Table~\ref{tab:loc}). For the two models without thinking, it adds nothing. Size does not explain the split: small and medium models gain alike. Family and reasoning do, but they go together here, because the two models without thinking are both Mistral models.
+
+\begin{table}[t]
+\centering\small
+\caption{Effect of the location on the resolve rate (pooled, 95\% CI).}
+\label{tab:loc}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & all 7 models & 5 reasoning & 2 non-reasoning \\
+\midrule
+O$-$A (true location) & $+.055$ [$+.001$, $+.110$] & $+.090$ [$+.04$, $+.14$] & $-.019$ \\
+L$-$A (own localization, found code) & $+.066$ [$+.015$, $+.117$] & $+.078$ [$+.023$, $+.133$] & $-.008$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Reasoning or family?} To separate the two, I reran Gemma-4-31B, the model with the largest location effect, with its thinking switched off and everything else unchanged, and wrote my predictions down before the run. The location benefit disappears: its own localization goes from $+12$ to $-10$ points (Table~\ref{tab:think}). That is what I predicted if the effect is about reasoning. Two results surprised me: without thinking, the plain agent got \emph{better} (.50 $\rightarrow$ .62), while the same model answered \emph{fewer} structural questions correctly in Part~1 (.89 $\rightarrow$ .79). One caveat: the official switch reduces the model's reasoning in the agent by about 40\% rather than removing it.
+
+\begin{table}[t]
+\centering\small
+\caption{Gemma-4-31B with and without thinking (resolve rates; differences with 95\% CI).}
+\label{tab:think}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+ & A & L & O & L$-$A & O$-$A & CoRe & PyCG \\
+\midrule
+thinking on & .50 & .62 & .63 & $+.12$ [$+.05$, $+.20$] & $+.13$ [$+.05$, $+.23$] & .89 & .86 \\
+thinking off & .62 & .52 & .53$^\dagger$ & $-.10$ [$-.20$, $-.02$] & $-.08$ [$-.23$, $+.05$] & .79 & .74 \\
+change & & & & $-.22$ [$-.37$, $-.08$] & $-.22$ [$-.37$, $-.08$] & & \\
+\bottomrule
+\multicolumn{8}{@{}l}{\footnotesize $^\dagger$ one repeat.}
+\end{tabular}
+\end{table}
+
+So agents find the right place, write right-sized patches, and benefit from a hint on where to look. Why, then, do two thirds of their runs still fail?
+
+\subsection{Why agents fail: strong ones are wrong, weak ones do not stop}
+\label{sec:fail}
+Looking in the wrong file is almost never the reason: it happens in at most 2\% of runs for any model (Figure~\ref{fig:fail}). Instead, the models fail in two different ways (Table~\ref{tab:fin}).
+
+\textbf{Strong models finish, and are sometimes wrong.} Qwen3.8 and Gemma-4-31B reach a correct fix in 18--30 steps and rarely hit the 75-step limit. When they fail, they submit a wrong fix in the right function. Because the budget does not constrain them, they are also the cleanest test of RQ2, and structure does not help them either.
+
+\textbf{Weak models do not stop.} The other five need two to four times more steps for a success, although each step is not slower. Half or more of their runs hit the step limit, mostly while editing a file of the real fix (66--86\% of those runs; 52\% for gpt-oss, which loses many steps to tool-call format errors; exploratory). Structure does not help them finish: the share of runs that hit the limit is between 40\% and 46\% in every arm, even with the true location.
+
+\begin{table}[t]
+\centering\small
+\caption{How runs end, per model (arms A, L, B, C; 240 runs per model). ``Right file'': share of step-limit runs that had edited a file of the real fix.}
+\label{tab:fin}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc|ccc@{}}
+\toprule
+Model & resolved & wrong fix & step limit & context limit & steps/success & s/step & right file \\
+\midrule
+Qwen3.8-27B & .63 & .34 & .03 & .02 & 18 & 12.2 & -- \\
+Gemma-4-31B & .57 & .31 & .12 & .01 & 30 & 6.5 & .96 \\
+Devstral-24B & .36 & .09 & .55 & .00 & 55 & 3.2 & .80 \\
+gpt-oss-120b & .28 & .18 & .54 & .00 & 45 & 3.2 & .52 \\
+Qwen3.5-9B & .30 & .12 & .50 & .09 & 48 & 5.1 & .86 \\
+Gemma-4-12B & .21 & .05 & .59 & .15 & 43 & 7.0 & .77 \\
+Ministral-8B & .05 & .05 & .81 & .08 & 39 & 3.1 & .66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.8\linewidth]{fig4_outcomes.png}
+\caption{Outcome of every run per model. Wrong files are almost absent; the weaker models mostly end without a patch.}
+\label{fig:fail}
+\end{figure}
+
+\textbf{Would more steps change the picture?} I reran the three weaker models on the 11 tasks where they most often ran out, with 150 steps instead of 75, in arms A and O. Both arms improved by a similar amount (A .21 $\rightarrow$ .39, O .23 $\rightarrow$ .47), so the extra steps help regardless of context. I then tested the code these runs had at step 75. A third of the runs still going at that point (26 of 82) \emph{already had a fix that passes the tests}; most of them submitted it later. Only 8 runs found a new fix after step 75. The weak agents were not lost: many simply did not recognise that they were done.
+
+\textbf{And among the runs that finish?} Within a model, finished runs of different arms are comparable, because the arms hardly change how often runs finish. Among them, the location makes submitted fixes more often correct (L$-$A $+7$ points), and LLM-extracted structure shows a small hint of the same ($+6$ points over L, CI $+1$ to $+11$), while tool structure does not. This is exploratory and does not turn into more fixed bugs overall, so I treat it as a hypothesis.
+
+\subsection{Knowing structure does not predict repairing (RQ3)}
+Finally, does a model that knows structure better also repair better? No. Across the seven models, CoRe accuracy does not predict the resolve rate (rank correlation .46, $p=.30$), and call-graph F1 only weakly (.75, $p=.07$). What does predict it is whether the model submits a patch at all (.93, $p=.007$). The thinking-off run shows the same within a single model: its structural answers got worse while its repairs got better.
+
+\section{Discussion}
+\label{sec:discussion}
+The project started from the idea that agents edit imprecisely because they do not understand the code around the change, and that structural information would fix this. On these tasks, the premise does not hold. Agents almost always find the right file and function, their patches have the size of the real fix, and they read the structure when given it. It simply is not what decides whether they succeed.
+
+What decides it depends on the model. Strong models finish quickly and fail by being wrong in the right place; for them, a hint on \emph{where} to look is worth about 9 points, and the thinking-off test suggests that reasoning is what lets them use it. Weak models need many more steps, and their main problem is not stopping: in the longer rerun, a third of those still working at step 75 already had a passing fix. This points to a different lever than context, namely helping agents recognise that they are done, for example by stopping when the tests pass. A model that needs two to four times more steps than a stronger one is also of limited practical use, which is why I kept one budget for all models.
+
+Two lessons concern method. Agent benchmarks of this size are noisy: identical prompts differ by up to 21 points for one model, so single-model gains should not be read as effects. And a null result becomes informative only when its alternatives are tested; here the delivered-only analysis, the oracle arms, the stricter tests and the step-budget rerun each removed one. All conclusions also hold on 30 reserve tasks and under a second sampling setting.
+
+\section{Threats to validity}
+\textbf{Sample size.} Pooled effects of about 4 points are detectable; single-model effects below about 20 points are not, so conclusions rest on pooled estimates.
+\textbf{Reasoning vs family.} The two models without thinking are both Mistral models. The thinking-off test separates the two within one model only, and only reduces reasoning.
+\textbf{Step budget.} The structure arms were not rerun with more steps, so a late benefit for weak models is untested; equal limit-hit rates across arms make a large one unlikely.
+\textbf{Scope.} One agent, Python, easy to medium and mostly single-file tasks, where oversized edits are least likely; a short structure block. Files edited at the step limit are inferred from shell commands. Static tools are a reference, not ground truth.
+
+\section{Related work}
+SWE-bench Verified~\cite{swebench} is the standard benchmark for repository-level repair, and SWE-ABS~\cite{sweabs} strengthens its tests; I use both. Agent designs range from rich tool interfaces~\cite{sweagent} to fixed localize-then-repair pipelines such as Agentless~\cite{agentless}, and GenLoc~\cite{genloc} studies localization on its own. These works show that localization matters, and my results agree: the location is the one piece of context that helps. They do not test the next step, giving the agent structural context, which is where this project adds evidence and finds no benefit. CoRe~\cite{core} and PyCG~\cite{pycg} measure structural knowledge in isolation; I connect it to repair and find that the two are different abilities.
+
+\section{Conclusion and future work}
+A coding agent does not need to be told how the code it changes is connected. Across seven open models and 2{,}760 runs, structure adds nothing beyond the location, which helps only models that reason. Agents rarely look in the wrong place or write oversized patches: strong ones fail by being wrong, weak ones by not stopping, sometimes with a working fix in hand. And knowing structure does not predict repairing.
+
+\textbf{Future work.} First, help agents stop: test-driven stopping or a final check could recover many of the weak agents' failures at no extra cost. Second, switch thinking off in more models and families to confirm the reasoning effect. Third, the small hint for LLM-extracted structure among finished runs would need several hundred tasks to confirm or reject. Fourth, the unfinished work of runs that hit the step limit was not saved; replaying their commands would show whether structure helped them as well.
+
+\section*{Use of generative AI}
+I used an AI coding assistant (Claude Code, Anthropic) throughout the project. I used it to assist me with the implementation (the code of the experiment pipeline, the cluster scripts and the analysis was written with its help), for running and monitoring the cluster jobs within rules I set, for the statistical analyses, and for drafting the report and the slides. The research questions and the two-part study come from my proposal. The design was refined with the help of the assistant and the course staff's feedback, and I made the main decisions on scope, models, budgets and follow-up experiments. Routine cluster operations were left to the assistant and are documented in the decision log. I checked the results and the text and am responsible for the interpretation. Every number in this report is produced by the scripts in the repository, so all results can be verified independently.
+
+\section{Replicability}
+\label{sec:repl}
+All code and data are public at \url{https://github.com/EduTrab/structural-knowledge-agents}. The repository contains the agent and cluster pipeline, the frozen task sets, every raw agent trajectory and test log, the decision log (every design decision with its reason and date) and the analysis scripts. Its README explains how to rebuild every number and figure in this report on a laptop (CPU only, about 3 minutes) and how to re-run the experiments on a Slurm cluster. All experiments together used about 180 GPU-hours (NVIDIA RTX PRO 6000, one GPU per job) and about 180 CPU core-hours for test evaluation.
+
+\begin{thebibliography}{9}\small
+\bibitem{swebench} C.~E. Jimenez, J.~Yang, A.~Wettig, S.~Yao, K.~Pei, O.~Press, K.~Narasimhan. SWE-bench: Can language models resolve real-world GitHub issues? ICLR 2024.
+\bibitem{sweagent} J.~Yang, C.~E. Jimenez, A.~Wettig, K.~Lieret, S.~Yao, K.~Narasimhan, O.~Press. SWE-agent: Agent-computer interfaces enable automated software engineering. NeurIPS 2024. (mini-SWE-agent: github.com/SWE-agent/mini-swe-agent.)
+\bibitem{agentless} C.~S. Xia, Y.~Deng, S.~Dunn, L.~Zhang. Agentless: Demystifying LLM-based software engineering agents. arXiv:2407.01489, 2024.
+\bibitem{core} D.~Xie, M.~Zheng, X.~Liu, J.~Wang, C.~Wang, L.~Tan, X.~Zhang. CoRe: Benchmarking LLMs' code reasoning capabilities through static analysis tasks. NeurIPS 2025 Datasets and Benchmarks Track. arXiv:2507.05269.
+\bibitem{pycg} V.~Salis, T.~Sotiropoulos, P.~Louridas, D.~Spinellis, D.~Mitropoulos. PyCG: Practical call graph generation in Python. ICSE 2021.
+\bibitem{genloc} M.~Asad, R.~M.~Yasir, S.~Malek. Towards explorative IRBL: Combining semantic retrieval with LLM-driven iterative code exploration (GenLoc). arXiv:2508.00253, 2025.
+\bibitem{sweabs} B.~Yu, Y.~Cao, Y.~Zhang, L.~Lin, J.~Xu, Z.~Zhong, Q.~Xu, G.~Wang, J.~Cao, S.-C.~Cheung, P.~He, L.~Briand. SWE-ABS: Adversarial benchmark strengthening exposes inflated success rates on test-based benchmark. ICML 2026, PMLR 306. arXiv:2603.00520.
+\bibitem{dersimonian} R.~DerSimonian, N.~Laird. Meta-analysis in clinical trials. Controlled Clinical Trials 7(3), 1986.
+\end{thebibliography}
+
+\end{document}

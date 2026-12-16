@@ -1,0 +1,355 @@
+diff --git a/correct_split.py b/correct_split.py
+new file mode 100644
+index 000000000..94f86677f
+--- /dev/null
++++ b/correct_split.py
+@@ -0,0 +1,26 @@
++import sys
++
++file_path = 'sklearn/model_selection/_split.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# Find the index of "per_cls_cvs = ["
++idx = -1
++for i, line in enumerate(lines):
++    if "per_cls_cvs = [" in line:
++        idx = i
++        break
++
++if idx != -1:
++    # Replace the list comprehension (4 lines)
++    lines[idx] = "        per_cls_cvs = []\n"
++    lines.insert(idx + 1, "        for j in range(len(unique_y)):\n")
++    lines.insert(idx + 2, "            class_seed = rng.randint(0, 2**31-1)\n")
++    lines.insert(idx + 3, "            per_cls_cvs.append(\n")
++    lines.insert(idx + 4, "                KFold(self.n_splits, shuffle=self.shuffle,\n")
++    lines.insert(idx + 5, "                      random_state=class_seed).split(np.where(y == unique_y[j])[0]))\n")
++    # Now delete the 4 lines of the old list comprehension
++    del lines[idx+1:idx+5]
++
++with open(file_path, 'w') as f:
++    f.writelines(lines)
+diff --git a/final_fix.py b/final_fix.py
+new file mode 100644
+index 000000000..9b93647a5
+--- /dev/null
++++ b/final_fix.py
+@@ -0,0 +1,29 @@
++import sys
++
++file_path = 'sklearn/model_selection/_split.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# Find the start and end of the block
++start_idx = -1
++end_idx = -1
++for i, line in enumerate(lines):
++    if "per_cls_cvs = [" in line:
++        start_idx = i
++    if "test_folds =" in line:
++        end_idx = i
++        break
++
++if start_idx != -1 and end_idx != -1:
++    new_block = [
++        "        per_cls_cvs = []\n",
++        "        for j in range(len(unique_y)):\n",
++        "            class_seed = rng.randint(0, 2**31-1)\n",
++        "            per_cls_cvs.append(\n",
++        "                KFold(self.n_splits, shuffle=self.shuffle,\n",
++        "                      random_state=class_seed).split(np.where(y == unique_y[j])[0]))\n"
++    ]
++    lines[start_idx:end_idx] = new_block
++
++with open(file_path, 'w') as f:
++    f.writelines(lines)
+diff --git a/final_fix_2.py b/final_fix_2.py
+new file mode 100644
+index 000000000..daade1cd3
+--- /dev/null
++++ b/final_fix_2.py
+@@ -0,0 +1,26 @@
++import sys
++
++file_path = 'sklearn/model_selection/_split.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# Find the start of the list comprehension
++start_idx = -1
++for i, line in enumerate(lines):
++    if "per_cls_cvs = [" in line:
++        start_idx = i
++        break
++
++if start_idx != -1:
++    new_block = [
++        "        per_cls_cvs = []\n",
++        "        for j in range(len(unique_y)):\n",
++        "            class_seed = rng.randint(0, 2**31-1)\n",
++        "            per_cls_cvs.append(\n",
++        "                KFold(self.n_splits, shuffle=self.shuffle,\n",
++        "                      random_state=class_seed).split(np.where(y == unique_y[j])[0]))\n"
++    ]
++    lines[start_idx : start_idx+4] = new_block
++
++with open(file_path, 'w') as f:
++    f.writelines(lines)
+diff --git a/fix_stratified_kfold.py b/fix_stratified_kfold.py
+new file mode 100644
+index 000000000..021618517
+--- /dev/null
++++ b/fix_stratified_kfold.py
+@@ -0,0 +1,36 @@
++import sys
++import re
++
++file_path = 'sklearn/model_selection/_split.py'
++with open(file_path, 'r') as f:
++    content = f.read()
++
++# Use a regex to find and replace the block, ignoring whitespace differences.
++# The block starts with 'per_cls_cvs = [' and ends with 'for count in y_counts]']
++pattern = r"per_cls_cvs\s*=\s*\[\s*KFold\(self\.n_splits,\s*shuffle=self\.shuffle,\s*random_state=rng\)\.split\(np\.zeros\(max\(count,\s*self\.n_splits\)\)\)\s*for\s*count\s*in\s*y_counts\]"
++new_block = """        per_cls_cvs = []
++        for j in range(len(unique_y)):
++            class_seed = rng.randint(0, 2**31-1)
++            per_cls_cvs.append(
++                KFold(self.n_splits, shuffle=self.shuffle,
++                      random_state=class_seed).split(np.where(y == unique_y[j])[0]))"""
++
++new_content = re.sub(pattern, new_block, content, flags=re.MULTILINE)
++
++with open(file_path, 'w') as f:
++    f.write(new_content)
++ls_cvs = []
++        # 2: for j in range(len(unique_y)):
++        # 3:     class_seed = rng.randint(0, 2**31-1)
++        # 4:     per_cls_cvs.append(
++        # 5:         KFold(self.n_splits, shuffle=self.shuffle,
++        # 6:               random_state=class_seed).split(np.where(y == unique_y[j])[0])
++        # 7:     )
++        # Wait, I should just skip until the next part of the code.
++        # Let's just use a more robust way to replace.
++        continue
++    else:
++        new_lines.append(line)
++        i += 1
++
++# Let's just do a simpler replacement.
+diff --git a/manual_fix.py b/manual_fix.py
+new file mode 100644
+index 000000000..554ecc131
+--- /dev/null
++++ b/manual_fix.py
+@@ -0,0 +1,26 @@
++import sys
++
++file_path = 'sklearn/model_selection/_split.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# Find the index of "per_cls_cvs = ["
++start_idx = -1
++for i, line in enumerate(lines):
++    if "per_cls_cvs = [" in line:
++        start_idx = i
++        break
++
++if start_idx != -1:
++    # Replace the next 4 lines with the new code
++    lines[start_idx] = "        per_cls_cvs = []\n"
++    lines.insert(start_idx + 1, "        for j in range(len(unique_y)):\n")
++    lines.insert(start_idx + 2, "            class_seed = rng.randint(0, 2**31-1)\n")
++    lines.insert(start_idx + 3, "            per_cls_cvs.append(\n")
++    lines.insert(start_idx + 4, "                KFold(self.n_splits, shuffle=self.shuffle,\n")
++    lines.insert(start_idx + 5, "                      random_state=class_seed).split(np.where(y == unique_y[j])[0]))\n")
++    # Delete the 4 lines that were replaced
++    del lines[start_idx+1:start_idx+5]
++
++with open(file_path, 'w') as f:
++    f.writelines(lines)
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..7eddbd980
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,35 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++RANDOM_SEED = 1
++
++samples_per_class = 10
++X = np.linspace(0, samples_per_class*2-1, samples_per_class * 2)
++y = np.concatenate((np.ones(samples_per_class), np.zeros(samples_per_class)), axis=0)
++
++print(X, '\n', y, '\n')
++
++print('\nshuffle = False\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=False, random_state=RANDOM_SEED)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}:")
++    print(train_idx)
++    print(test_idx)
++
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}:")
++    print(train_idx)
++    print(test_idx)
++
++RANDOM_SEED += 1
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++  
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}:")
++    print(train_idx)
++    print(test_idx)
+diff --git a/rewrite_make_test_folds.py b/rewrite_make_test_folds.py
+new file mode 100644
+index 000000000..1ba776da0
+--- /dev/null
++++ b/rewrite_make_test_folds.py
+@@ -0,0 +1,135 @@
++import sys
++
++file_path = 'sklearn/model_selection/_split.py'
++with open(file_path, 'r') as f:
++    lines = f.readlines()
++
++# Find the start of _make_test_folds
++start_idx = -1
++for i, line in enumerate(lines):
++    if "def _make_test_folds(self, X, y=None):" in line:
++        start_idx = i
++        break
++
++if start_idx != -1:
++    # Find the end of _make_test_folds
++    end_idx = -1
++    for i in range(start_idx, len(lines)):
++        if "    def _iter_test_masks(self, X, y=None, groups=None):" in lines[i]:
++            end_idx = i
++            break
++    
++    if end_idx != -1:
++        new_method = [
++            "    def _make_test_folds(self, X, y=None):\n",
++            "        rng = self.random_state\n",
++            "        y = np.asarray(y)\n",
++            "        type_of_target_y = type_of_target(y)\n",
++            "        allowed_target_types = ('binary', 'multiclass')\n",
++            "        if type_of_target_y not in allowed_target_types:\n",
++            "            raise ValueError(\n",
++            "                'Supported target types are: {}. Got {!r} instead.'.format(\n",
++            "                    allowed_target_types, type_of_target_y))\n",
++            "\n",
++            "        y = column_or_1d(y)\n",
++            "        n_samples = y.shape[0]\n",
++            "        unique_y, y_inversed = np.unique(y, return_inverse=True)\n",
++            "        y_counts = np.bincount(y_inversed)\n",
++            "        min_groups = np.min(y_counts)\n",
++            "        if np.all(self.n_splits > y_counts):\n",
++            "            raise ValueError(\"n_splits=%d cannot be greater than the\"\n",
++            "                             \" number of members in each class.\"\
++            "                             % (self.n_splits))\n",
++            "        if self.n_splits > min_groups:\n",
++            "            warnings.warn((\"The least populated class in y has only %d\"\n            "                           \" members, which is too few. The minimum\"\
++            "                           \" number of members in any class cannot\"\
++            "                           \" be less than n_splits=%d.\"\
++            "                           % (min_groups, self.n_splits)), Warning)\n",
++            "\n",
++            "        # pre-assign each sample to a test fold index using individual KFold\n",
++            "        # splitting strategies for each class so as to respect the balance of\n",
++            "        # classes\n",
++            "        per_cls_cvs = []\n",
++            "        for j in range(len(unique_y)):\n",
++            "            class_seed = rng.randint(0, 2**31-1)\n",
++            "            per_cls_cvs.append(\n",
++            "                KFold(self.n_splits, shuffle=self.shuffle,\n",
++            "                      random_state=class_seed).split(np.where(y == unique_y[j])[0]))\n",
++            "\n",
++            "        test_folds = np.zeros(n_samples, dtype=np.int)\n",
++            "        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):\n",
++            "            for cls, (_, test_split) in zip(unique_y, per_cls_splits):\n",
++            "                cls_test_folds = test_folds[y == cls]\n",
++            "                # the test split can be too big because we used\n",
++            "                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%\n",
++            "                # stratifiable for all the classes\n",
++            "                # (we use a warning instead of raising an exception)\n",
++            "                # If this is the case, let's trim it:\n",
++            "                test_split = test_split[test_split < len(cls_test_folds)]\n",
++            "                cls_test_folds[test_split] = test_fold_indices\n",
++            "                test_folds[y == cls] = cls_test_folds\n",
++            "\n",
++            "        return test_folds\n"
++        ]
++        # Re-defining new_method to be a list of strings where each string is a line.
++        # I'll use a list of strings, each representing one line.
++        
++        # Let's just write the code directly to the file at the right location.
++        pass
++
++    with open(file_path, 'w') as f:
++        f.writelines(lines)
++est_folds(self, X, y=None):\n",
++            "        rng = self.random_state\n",
++            "        y = np.asarray(y)\n",
++            "        type_of_target_y = type_of_target(y)\n",
++            "        allowed_target_types = ('binary', 'multiclass')\n",
++            "        if type_of_target_y not in allowed_target_types:\n",
++            "            raise ValueError(\n",
++            "                'Supported target types are: {}. Got {!r} instead.'.format(\n",
++            "                    allowed_target_types, type_of_target_y))\n",
++            "\n",
++            "        y = column_or_1d(y)\n",
++            "        n_samples = y.shape[0]\n",
++            "        unique_y, y_inversed = np.unique(y, return_inverse=True)\n",
++            "        y_counts = np.bincount(y_inversed)\n",
++            "        min_groups = np.min(y_counts)\n",
++            "        if np.all(self.n_splits > y_counts):\n",
++            "            raise ValueError(\"n_splits=%d cannot be greater than the\"\n",
++            "                             \" number of members in each class.\"\
++            "                             % (self.n_splits))\n",
++            "        if self.n_splits > min_groups:\n",
++            "            warnings.warn((\"The least populated class in y has only %d\"\n            "                           \" members, which is too few. The minimum\"\
++            "                           \" number of members in any class cannot\"\
++            "                           \" be less than n_splits=%d.\"\
++            "                           % (min_groups, self.n_splits)), Warning)\n",
++            "\n",
++            "        # pre-assign each sample to a test fold index using individual KFold\n",
++            "        # splitting strategies for each class so as to respect the balance of\n",
++            "        # classes\n",
++            "        per_cls_cvs = []\n",
++            "        for j in range(len(unique_y)):\n",
++            "            class_seed = rng.randint(0, 2**31-1)\n",
++            "            per_cls_cvs.append(\n",
++            "                KFold(self.n_splits, shuffle=self.shuffle,\n",
++            "                      random_state=class_seed).split(np.where(y == unique_y[j])[0]))\n",
++            "\n",
++            "        test_folds = np.zeros(n_samples, dtype=np.int)\n",
++            "        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):\n",
++            "            for cls, (_, test_split) in zip(unique_y, per_cls_splits):\n",
++            "                cls_test_folds = test_folds[y == cls]\n",
++            "                # the test split can be too big because we used\n",
++            "                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%\n",
++            "                # stratifiable for all the classes\n",
++            "                # (we use a warning instead of raising an exception)\n",
++            "                # If this is the case, let's trim it:\n",
++            "                test_split = test_split[test_split < len(cls_test_folds)]\n",
++            "                cls_test_folds[test_split] = test_fold_indices\n",
++            "                test_folds[y == cls] = cls_test_folds\n",
++            "\n",
++            "        return test_folds\n"
++        ]
++        lines[start_idx:end_idx] = new_method
++
++    with open(file_path, 'w') as f:
++        f.writelines(lines)

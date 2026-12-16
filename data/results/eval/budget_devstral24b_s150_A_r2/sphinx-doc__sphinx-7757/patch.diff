@@ -1,0 +1,40 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..6c1e8ffc0 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,15 +520,31 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # Calculate how many parameters don't have defaults
++    # (defaults are assigned from right to left)
++    total_params = len(args.posonlyargs) + len(args.args)
++    num_params_without_defaults = total_params - len(args.defaults)
++
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
++            # Check if this positional-only argument has a default
++            if i >= num_params_without_defaults:
++                # This parameter has a default
++                default_idx = i - num_params_without_defaults
++                default = ast_unparse(args.defaults[default_idx]) or Parameter.empty
++            else:
++                default = Parameter.empty
++            
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=default, annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++        # Check if this regular argument has a default
++        if (len(args.posonlyargs) + i) >= num_params_without_defaults:
++            # This parameter has a default
++            default_idx = len(args.posonlyargs) + i - num_params_without_defaults
++            default = ast_unparse(args.defaults[default_idx]) or Parameter.empty
+         else:
+             default = Parameter.empty
+ 

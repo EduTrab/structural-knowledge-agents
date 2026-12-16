@@ -1,0 +1,49 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..1c50cd6ab 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,6 +1,8 @@
+ from __future__ import annotations
+ 
++import os
+ import re
++import tempfile
+ from typing import TYPE_CHECKING, Any, cast
+ 
+ from docutils import nodes
+@@ -376,7 +378,34 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # Read the content of the included file and emit the "source-read"
++        # event so that extensions have the chance to modify it (just like
++        # for the document's own source).  If the content has been changed,
++        # include the modified version via a temporary file.
++        # If the file cannot be read as UTF-8 (e.g. a different encoding is
++        # requested), fall back to the default docutils behaviour.
++        try:
++            with open(filename, encoding='utf-8-sig') as f:
++                content = f.read()
++        except UnicodeDecodeError:
++            return super().run()
++
++        arg = [content]
++        self.env.events.emit('source-read', self.env.docname, arg)
++        if arg[0] == content:
++            return super().run()
++
++        with tempfile.NamedTemporaryFile(
++            mode='w', suffix='.rst', prefix='sphinx-include-',
++            delete=False, encoding='utf-8',
++        ) as tf:
++            tf.write(arg[0])
++        try:
++            self.arguments[0] = tf.name
++            return super().run()
++        finally:
++            os.unlink(tf.name)
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

@@ -1,0 +1,43 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..0dc1d60c1 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -519,23 +519,28 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     # parameters
+     args = definition.args
+     params = []
++    combined_positional = []
+ 
+     if hasattr(args, "posonlyargs"):
+         for arg in args.posonlyargs:  # type: ignore
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
+-            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++            combined_positional.append((arg.arg, annotation, Parameter.POSITIONAL_ONLY))
+ 
+-    for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++    for arg in args.args:
++        annotation = ast_unparse(arg.annotation) or Parameter.empty
++        combined_positional.append((arg.arg, annotation, Parameter.POSITIONAL_OR_KEYWORD))
++
++    # ``args.defaults`` aligns to the rightmost elements of ``combined_positional``.
++    total_pos = len(combined_positional)
++    defaults_len = len(args.defaults)
++    # Map each positional argument to its default (or Parameter.empty).
++    for idx, (name, annotation, kind) in enumerate(combined_positional):
++        if idx >= total_pos - defaults_len:
++            default_index = idx - (total_pos - defaults_len)
++            default = ast_unparse(args.defaults[default_index])
+         else:
+             default = Parameter.empty
+-
+-        annotation = ast_unparse(arg.annotation) or Parameter.empty
+-        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
+-
++        params.append(Parameter(name, kind, default=default, annotation=annotation))
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
+         params.append(Parameter(args.vararg.arg, Parameter.VAR_POSITIONAL,

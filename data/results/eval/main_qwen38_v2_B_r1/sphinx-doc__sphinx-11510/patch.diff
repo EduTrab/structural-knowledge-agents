@@ -1,0 +1,81 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..5b64c296b 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,9 +1,12 @@
+ from __future__ import annotations
+ 
+ import re
+-from typing import TYPE_CHECKING, Any, cast
++from contextlib import contextmanager
++from typing import TYPE_CHECKING, Any, Generator, cast
+ 
++from docutils import io as _docutils_io
+ from docutils import nodes
++from docutils.io import FileInput
+ from docutils.parsers.rst import directives
+ from docutils.parsers.rst.directives.admonitions import BaseAdmonition
+ from docutils.parsers.rst.directives.misc import Class
+@@ -362,6 +365,46 @@ class Only(SphinxDirective):
+             memo.section_level = surrounding_section_level
+ 
+ 
++class _SphinxIncludeFileInput(FileInput):
++    """A :class:`docutils.io.FileInput` that emits the ``source-read`` event.
++
++    The docutils :rst:dir:`include` directive reads the included file directly
++    using :class:`docutils.io.FileInput`, which bypasses Sphinx's
++    ``source-read`` event.  This subclass re-emits the event when the content
++    is read so that the event handlers can modify the included content.
++    """
++
++    def __init__(self, env: Any, docname: str, *args: Any, **kwargs: Any) -> None:
++        self._env = env
++        self._docname = docname
++        super().__init__(*args, **kwargs)
++
++    def read(self) -> str:
++        content = super().read()
++
++        # emit "source-read" event
++        arg = [content]
++        self._env.events.emit('source-read', self._docname, arg)
++        return arg[0]
++
++    def readlines(self) -> list[str]:
++        return self.read().splitlines(keepends=True)
++
++
++@contextmanager
++def _include_file_input(env: Any, docname: str) -> Generator[None, None, None]:
++    """Temporarily replace ``docutils.io.FileInput`` by
++    :class:`_SphinxIncludeFileInput`."""
++    original = _docutils_io.FileInput
++    _docutils_io.FileInput = (
++        lambda *args, **kwargs: _SphinxIncludeFileInput(env, docname, *args, **kwargs)
++    )
++    try:
++        yield
++    finally:
++        _docutils_io.FileInput = original
++
++
+ class Include(BaseInclude, SphinxDirective):
+     """
+     Like the standard "Include" directive, but interprets absolute paths
+@@ -376,7 +419,14 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # The docutils include directive reads the included file directly,
++        # bypassing the "source-read" event.  Temporarily swap ``FileInput``
++        # so that the content of the included file is also passed through the
++        # event handlers before being inserted into the document.
++        docname = self.env.path2doc(filename) or rel_filename
++        with _include_file_input(self.env, docname):
++            return super().run()
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

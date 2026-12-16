@@ -1,0 +1,56 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..3faba70dc 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -2279,3 +2279,18 @@ def latex(expr, **settings):
+ def print_latex(expr, **settings):
+     """Prints LaTeX representation of the given expression."""
+     print(latex(expr, **settings))
++# Fix printing of MatMul with leading -1 for LaTeX output
++def _print_MatMul_fixed(self, expr):
++    from sympy import Add, MatAdd, HadamardProduct
++    def parens(x):
++        if isinstance(x, (Add, MatAdd, HadamardProduct)):
++            return r"\left(%s\right)" % self._print(x)
++        return self._print(x)
++    args = list(expr.args)
++    if args and args[0] == -1:
++        rest = args[1:]
++        if not rest:
++            return '-1'
++        return '- ' + ' '.join(map(parens, rest))
++    return ' '.join(map(parens, expr.args))
++LatexPrinter._print_MatMul = _print_MatMul_fixed
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c61..c8448b344 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -1447,6 +1447,9 @@ def pretty_negative(pform, index):
+             elif term.is_Number and term < 0:
+                 pform = self._print(-term)
+                 pforms.append(pretty_negative(pform, i))
++            elif getattr(term, 'is_MatMul', False) and term.args and term.args[0] == -1:
++                pform = self._print(term)
++                pforms.append(pretty_negative(pform, i))
+             elif term.is_Relational:
+                 pforms.append(prettyForm(*self._print(term).parens()))
+             else:
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..5927c1b18 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -827,3 +827,14 @@ def sstrrepr(expr, **settings):
+     s = p.doprint(expr)
+ 
+     return s
++# Fix printing of MatMul with leading -1
++def _print_MatMul_fixed(self, expr):
++    """Print MatMul handling a leading -1 coefficient correctly."""
++    args = list(expr.args)
++    if args and args[0] == -1:
++        rest = args[1:]
++        if not rest:
++            return '-1'
++        return '-' + '*'.join([self.parenthesize(arg, precedence(expr)) for arg in rest])
++    return '*'.join([self.parenthesize(arg, precedence(expr)) for arg in expr.args])
++StrPrinter._print_MatMul = _print_MatMul_fixed

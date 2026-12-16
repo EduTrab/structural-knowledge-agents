@@ -1,0 +1,60 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..f8084d4e0 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -645,6 +645,30 @@ class StratifiedKFold(_BaseKFold):
+                            " be less than n_splits=%d."
+                            % (min_groups, self.n_splits)), Warning)
+ 
++        # Shuffle samples within each stratum if shuffle=True
++        if self.shuffle:
++            # Create a mapping from original indices to shuffled indices
++            shuffled_indices = np.arange(n_samples)
++            for i, cls in enumerate(unique_y):
++                cls_indices = np.where(y == cls)[0]
++                # Create a copy to shuffle
++                cls_indices_copy = cls_indices.copy()
++                # Use a different random state for each class to ensure
++                # different shuffling across classes
++                if rng is not None:
++                    if isinstance(rng, numbers.Integral):
++                        cls_rng = check_random_state(rng + i)
++                    else:
++                        cls_rng = check_random_state(rng)
++                else:
++                    cls_rng = check_random_state(None)
++                cls_rng.shuffle(cls_indices_copy)
++                # Create a mapping from original position to shuffled position
++                for new_pos, orig_idx in enumerate(cls_indices_copy):
++                    shuffled_indices[cls_indices[new_pos]] = orig_idx
++        else:
++            shuffled_indices = np.arange(n_samples)
++
+         # pre-assign each sample to a test fold index using individual KFold
+         # splitting strategies for each class so as to respect the balance of
+         # classes
+@@ -652,8 +676,8 @@ class StratifiedKFold(_BaseKFold):
+         # will break when the data is not 100% stratifiable for all classes.
+         # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
+         per_cls_cvs = [
+-            KFold(self.n_splits, shuffle=self.shuffle,
+-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
++            KFold(self.n_splits, shuffle=False, random_state=None).split(
++                np.zeros(max(count, self.n_splits)))
+             for count in y_counts]
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+@@ -669,7 +693,12 @@ class StratifiedKFold(_BaseKFold):
+                 cls_test_folds[test_split] = test_fold_indices
+                 test_folds[y == cls] = cls_test_folds
+ 
+-        return test_folds
++        # Remap the test folds back to the original indices
++        final_test_folds = np.zeros(n_samples, dtype=np.int)
++        for i in range(n_samples):
++            final_test_folds[shuffled_indices[i]] = test_folds[i]
++
++        return final_test_folds
+ 
+     def _iter_test_masks(self, X, y=None, groups=None):
+         test_folds = self._make_test_folds(X, y)

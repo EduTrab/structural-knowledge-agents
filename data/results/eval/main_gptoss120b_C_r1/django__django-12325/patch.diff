@@ -1,0 +1,36 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 8ea6c05ef9..f0c92bbfa2 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -200,9 +200,30 @@ class ModelBase(type):
+             # Skip concrete parent classes.
+             if base != new_class and not base._meta.abstract:
+                 continue
+-            # Locate OneToOneField instances.
++            # Locate OneToOneField instances that are intended to act as a parent link for multi-table inheritance.
++            #
++            # This loop builds a mapping of parent model -> OneToOneField that links to it.  When a model defines
++            # multiple OneToOneFields to the same parent (e.g. an ``origin`` relation in addition to the inheritance
++            # ``*_ptr`` field), we must ensure that the field explicitly marked with ``parent_link=True`` is chosen
++            # as the inheritance link.  If only a non‑parent link exists, it will be used and later validation will
++            # raise an ``ImproperlyConfigured`` error, preserving the original behaviour.
+             for field in base._meta.local_fields:
+                 if isinstance(field, OneToOneField):
++                    related = resolve_relation(new_class, field.remote_field.model)
++                    key = make_model_tuple(related)
++                    existing = parent_links.get(key)
++                    if (existing is None or (field.remote_field.parent_link and not existing.remote_field.parent_link)):
++                        parent_links[key] = field
++            # ``ImproperlyConfigured`` unless the field happened to have
++            # ``parent_link=True``.  This made the behaviour depend on the
++            # declaration order.
++            #
++            # The fix is to only consider fields that are explicitly marked as
++            # a parent link via ``parent_link=True``.  Regular OneToOneField
++            # relations are ignored here, allowing multiple relations to the
++            # same parent without interfering with inheritance handling.
++            for field in base._meta.local_fields:
++                if isinstance(field, OneToOneField) and field.remote_field.parent_link:
+                     related = resolve_relation(new_class, field.remote_field.model)
+                     parent_links[make_model_tuple(related)] = field
+ 

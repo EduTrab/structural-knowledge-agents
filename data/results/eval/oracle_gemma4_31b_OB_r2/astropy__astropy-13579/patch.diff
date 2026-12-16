@@ -1,0 +1,105 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..3053c451c 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -142,72 +142,8 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+         # figure out which pixel dimensions have been kept, then use axis correlation
+         # matrix to figure out which world dims are kept
+-        self._pixel_keep = np.nonzero([not isinstance(self._slices_pixel[ip], numbers.Integral)
+-                                       for ip in range(self._wcs.pixel_n_dim)])[0]
+-
+-        # axis_correlation_matrix[world, pixel]
+-        self._world_keep = np.nonzero(
+-            self._wcs.axis_correlation_matrix[:, self._pixel_keep].any(axis=1))[0]
+-
+-        if len(self._pixel_keep) == 0 or len(self._world_keep) == 0:
+-            raise ValueError("Cannot slice WCS: the resulting WCS should have "
+-                             "at least one pixel and one world dimension.")
+-
+-    @lazyproperty
+-    def dropped_world_dimensions(self):
+-        """
+-        Information describing the dropped world dimensions.
+-        """
+-        world_coords = self._pixel_to_world_values_all(*[0]*len(self._pixel_keep))
+-        dropped_info = defaultdict(list)
+-
+-        for i in range(self._wcs.world_n_dim):
+-
+-            if i in self._world_keep:
+-                continue
+-
+-            if "world_axis_object_classes" not in dropped_info:
+-                dropped_info["world_axis_object_classes"] = dict()
+-
+-            wao_classes = self._wcs.world_axis_object_classes
+-            wao_components = self._wcs.world_axis_object_components
+-
+-            dropped_info["value"].append(world_coords[i])
+-            dropped_info["world_axis_names"].append(self._wcs.world_axis_names[i])
+-            dropped_info["world_axis_physical_types"].append(self._wcs.world_axis_physical_types[i])
+-            dropped_info["world_axis_units"].append(self._wcs.world_axis_units[i])
+-            dropped_info["world_axis_object_components"].append(wao_components[i])
+-            dropped_info["world_axis_object_classes"].update(dict(
+-                filter(
+-                    lambda x: x[0] == wao_components[i][0], wao_classes.items()
+-                )
+-            ))
+-            dropped_info["serialized_classes"] = self.serialized_classes
+-        return dict(dropped_info)
+-
+-    @property
+-    def pixel_n_dim(self):
+-        return len(self._pixel_keep)
+-
+-    @property
+-    def world_n_dim(self):
+-        return len(self._world_keep)
+-
+-    @property
+-    def world_axis_physical_types(self):
+-        return [self._wcs.world_axis_physical_types[i] for i in self._world_keep]
+-
+-    @property
+-    def world_axis_units(self):
+-        return [self._wcs.world_axis_units[i] for i in self._world_keep]
+-
+-    @property
+-    def pixel_axis_names(self):
+-        return [self._wcs.pixel_axis_names[i] for i in self._pixel_keep]
+-
+-    @property
+-    def world_axis_names(self):
+-        return [self._wcs.world_axis_names[i] for i in self._world_keep]
++        self._pixel_keep = np.nonzero([not isinstance(s, numbers.Integral) for s in self._slices_pixel])[0]
++        self._world_keep = np.nonzero(self._wcs.axis_correlation_matrix[self._pixel_keep].sum(axis=0))[0]
+ 
+     def _pixel_to_world_values_all(self, *pixel_arrays):
+         pixel_arrays = tuple(map(np.asanyarray, pixel_arrays))
+@@ -245,13 +181,24 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
++
++        pixel_coords = []
++        for s in self._slices_pixel:
++            if isinstance(s, numbers.Integral):
++                pixel_coords.append(s)
++            elif isinstance(s, slice):
++                pixel_coords.append(s.start if s.start is not None else 0)
++        world_coords_of_slices = self._wcs.pixel_to_world_values(*pixel_coords)
++        if not isinstance(world_coords_of_slices, tuple):
++            world_coords_of_slices = (world_coords_of_slices,)
++
+         iworld_curr = -1
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(world_coords_of_slices[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

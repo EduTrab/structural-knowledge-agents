@@ -1,0 +1,96 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..2f923f0a1 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -109,13 +109,18 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
+-    def unparse(node: ast.AST) -> List[Node]:
++    # Use a sentinel object to mark text nodes that should not be converted to xrefs
++    _LITERAL_MARKER = object()
++    
++    def unparse(node: ast.AST, is_literal: bool = False) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+-            return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
++            # Check if this is a Literal type annotation (e.g., typing.Literal[...])
++            is_literal_in_attr = isinstance(node.value, ast.Name) and node.attr == 'Literal'
++            return [nodes.Text("%s.%s" % (unparse(node.value, is_literal)[0], node.attr))]
+         elif isinstance(node, ast.BinOp):
+-            result: List[Node] = unparse(node.left)
+-            result.extend(unparse(node.op))
+-            result.extend(unparse(node.right))
++            result: List[Node] = unparse(node.left, is_literal)
++            result.extend(unparse(node.op, is_literal))
++            result.extend(unparse(node.right, is_literal))
+             return result
+         elif isinstance(node, ast.BitOr):
+             return [nodes.Text(' '), addnodes.desc_sig_punctuation('', '|'), nodes.Text(' ')]
+@@ -123,11 +128,14 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
+             else:
++                # If we're inside a Literal type annotation, return a marker instead of a text node
++                if is_literal:
++                    return [_LITERAL_MARKER]
+                 return [nodes.Text(node.value)]
+         elif isinstance(node, ast.Expr):
+-            return unparse(node.value)
++            return unparse(node.value, is_literal)
+         elif isinstance(node, ast.Index):
+-            return unparse(node.value)
++            return unparse(node.value, is_literal)
+         elif isinstance(node, ast.List):
+             result = [addnodes.desc_sig_punctuation('', '[')]
+             if node.elts:
+@@ -135,26 +143,36 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+                 # last element of result if the for-loop was run at least
+                 # once
+                 for elem in node.elts:
+-                    result.extend(unparse(elem))
++                    result.extend(unparse(elem, is_literal))
+                     result.append(addnodes.desc_sig_punctuation('', ', '))
+                 result.pop()
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Module):
+-            return sum((unparse(e) for e in node.body), [])
++            return sum((unparse(e, is_literal) for e in node.body), [])
+         elif isinstance(node, ast.Name):
++            # Check if this is a Literal type annotation (e.g., Literal[...])
++            is_literal_in_name = node.id == 'Literal'
+             return [nodes.Text(node.id)]
+         elif isinstance(node, ast.Subscript):
+-            result = unparse(node.value)
++            # Check if this is a Literal type annotation before processing the value
++            is_literal_in_subscript = False
++            if isinstance(node.value, ast.Name) and node.value.id == 'Literal':
++                is_literal_in_subscript = True
++            elif isinstance(node.value, ast.Attribute) and node.value.attr == 'Literal':
++                is_literal_in_subscript = True
++            # Process the value with the current is_literal flag
++            result = unparse(node.value, is_literal)
+             result.append(addnodes.desc_sig_punctuation('', '['))
+-            result.extend(unparse(node.slice))
++            # Pass is_literal_in_subscript to the slice processing
++            result.extend(unparse(node.slice, is_literal or is_literal_in_subscript))
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Tuple):
+             if node.elts:
+                 result = []
+                 for elem in node.elts:
+-                    result.extend(unparse(elem))
++                    result.extend(unparse(elem, is_literal))
+                     result.append(addnodes.desc_sig_punctuation('', ', '))
+                 result.pop()
+             else:
+@@ -178,6 +196,8 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+     try:
+         tree = ast_parse(annotation)
+         result = unparse(tree)
++        # Filter out marker nodes (literal values inside Literal[...])
++        result = [node for node in result if node is not _LITERAL_MARKER]
+         for i, node in enumerate(result):
+             if isinstance(node, nodes.Text) and node.strip():
+                 result[i] = type_to_xref(str(node), env)

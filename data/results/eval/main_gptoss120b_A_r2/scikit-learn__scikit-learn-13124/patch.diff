@@ -1,0 +1,35 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..5eeedcc27 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -651,10 +651,26 @@ class StratifiedKFold(_BaseKFold):
+         # NOTE: Passing the data corresponding to ith class say X[y==class_i]
+         # will break when the data is not 100% stratifiable for all classes.
+         # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
+-        per_cls_cvs = [
+-            KFold(self.n_splits, shuffle=self.shuffle,
+-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
+-            for count in y_counts]
++        # KFold is used internally to generate folds for each class.
++        # The original implementation passed the same random_state to the
++        # KFold of every class which caused identical shuffling across
++        # classes.  As a result, enabling shuffle=True only changed the
++        # order of the folds but never the composition of each stratified fold.
++        # To obtain a genuine stratified shuffle we generate an independent
++        # random_state for each class when shuffle is True.
++        per_cls_cvs = []
++        base_rng = check_random_state(self.random_state)
++        for count in y_counts:
++            if self.shuffle:
++                # Draw a fresh seed for each class to ensure independent
++                # shuffling. randint with the full 32‑bit range mimics the
++                # behaviour of passing an integer seed directly.
++                class_rng = base_rng.randint(np.iinfo(np.int32).max)
++            else:
++                class_rng = None
++            cv = KFold(self.n_splits, shuffle=self.shuffle,
++                       random_state=class_rng)
++            per_cls_cvs.append(cv.split(np.zeros(max(count, self.n_splits))))
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):

@@ -1,0 +1,430 @@
+diff --git a/add_lazy_handling.py b/add_lazy_handling.py
+new file mode 100644
+index 0000000000..99492cbd45
+--- /dev/null
++++ b/add_lazy_handling.py
+@@ -0,0 +1,36 @@
++# Read the file
++with open('/testbed/django/utils/formats.py', 'r') as f:
++    content = f.read()
++
++# Find the get_format function and add lazy handling
++old_text = '''    """
++    For a specific format type, return the format for the current
++    language (locale). Default to the format in the settings.
++    format_type is the name of the format, e.g. 'DATE_FORMAT'.
++
++    If use_l10n is provided and is not None, it forces the value to
++    be localized (or not), overriding the value of settings.USE_L10N.
++    """
++    if use_l10n is None:'''
++
++new_text = '''    """
++    For a specific format type, return the format for the current
++    language (locale). Default to the format in the settings.
++    format_type is the name of the format, e.g. 'DATE_FORMAT'.
++
++    If use_l10n is provided and is not None, it forces the value to
++    be localized (or not), overriding the value of settings.USE_L10N.
++    """
++    # Convert lazy format_type to string
++    if isinstance(format_type, Promise):
++        format_type = str(format_type)
++    
++    if use_l10n is None:'''
++
++content = content.replace(old_text, new_text)
++
++# Write back
++with open('/testbed/django/utils/formats.py', 'w') as f:
++    f.write(content)
++
++print("Lazy handling added successfully!")
+diff --git a/apply_fix.py b/apply_fix.py
+new file mode 100644
+index 0000000000..252b8cb5ea
+--- /dev/null
++++ b/apply_fix.py
+@@ -0,0 +1,110 @@
++#!/usr/bin/env python
++import re
++
++# Read the file
++with open('/testbed/django/utils/formats.py', 'r') as f:
++    content = f.read()
++
++# Find and replace the get_format function
++old_function = '''def get_format(format_type, lang=None, use_l10n=None):
++    """
++    For a specific format type, return the format for the current
++    language (locale). Default to the format in the settings.
++    format_type is the name of the format, e.g. 'DATE_FORMAT'.
++
++    If use_l10n is provided and is not None, it forces the value to
++    be localized (or not), overriding the value of settings.USE_L10N.
++    """
++    if use_l10n is None:
++        try:
++            use_l10n = settings._USE_L10N_INTERNAL
++        except AttributeError:
++            use_l10n = settings.USE_L10N
++    if use_l10n and lang is None:
++        lang = get_language()
++    cache_key = (format_type, lang)
++    try:
++        return _format_cache[cache_key]
++    except KeyError:
++        pass
++
++    # The requested format_type has not been cached yet. Try to find it in any
++    # of the format_modules for the given lang if l10n is enabled. If it's not
++    # there or if l10n is disabled, fall back to the project settings.
++    val = None
++    if use_l10n:
++        for module in get_format_modules(lang):
++            val = getattr(module, format_type, None)
++            if val is not None:
++                break
++    if val is None:
++        if format_type not in FORMAT_SETTINGS:
++            return format_type
++        val = getattr(settings, format_type)
++    elif format_type in ISO_INPUT_FORMATS:
++        # If a list of input formats from one of the format_modules was
++        # retrieved, make sure the ISO_INPUT_FORMATS are in this list.
++        val = list(val)
++        for iso_input in ISO_INPUT_FORMATS.get(format_type, ()):
++            if iso_input not in val:
++                val.append(iso_input)
++    _format_cache[cache_key] = val
++    return val'''
++
++new_function = '''def get_format(format_type, lang=None, use_l10n=None):
++    """
++    For a specific format type, return the format for the current
++    language (locale). Default to the format in the settings.
++    format_type is the name of the format, e.g. 'DATE_FORMAT'.
++
++    If use_l10n is provided and is not None, it forces the value to
++    be localized (or not), overriding the value of settings.USE_L10N.
++    """
++    # Convert lazy format_type to string
++    if isinstance(format_type, Promise):
++        format_type = str(format_type)
++    
++    if use_l10n is None:
++        try:
++            use_l10n = settings._USE_L10N_INTERNAL
++        except AttributeError:
++            use_l10n = settings.USE_L10N
++    if use_l10n and lang is None:
++        lang = get_language()
++    cache_key = (format_type, lang)
++    try:
++        return _format_cache[cache_key]
++    except KeyError:
++        pass
++
++    # The requested format_type has not been cached yet. Try to find it in any
++    # of the format_modules for the given lang if l10n is enabled. If it's not
++    # there or if l10n is disabled, fall back to the project settings.
++    val = None
++    if use_l10n:
++        for module in get_format_modules(lang):
++            val = getattr(module, format_type, None)
++            if val is not None:
++                break
++    if val is None:
++        if format_type not in FORMAT_SETTINGS:
++            return format_type
++        val = getattr(settings, format_type)
++    elif format_type in ISO_INPUT_FORMATS:
++        # If a list of input formats from one of the format_modules was
++        # retrieved, make sure the ISO_INPUT_FORMATS are in this list.
++        val = list(val)
++        for iso_input in ISO_INPUT_FORMATS.get(format_type, ()):
++            if iso_input not in val:
++                val.append(iso_input)
++    _format_cache[cache_key] = val
++    return val'''
++
++# Replace the function
++content = content.replace(old_function, new_function)
++
++# Write back
++with open('/testbed/django/utils/formats.py', 'w') as f:
++    f.write(content)
++
++print("Fix applied successfully!")
+diff --git a/django/utils/formats.py b/django/utils/formats.py
+index 3f38322d84..1154941725 100644
+--- a/django/utils/formats.py
++++ b/django/utils/formats.py
+@@ -4,10 +4,9 @@ import functools
+ import re
+ import unicodedata
+ from importlib import import_module
+-
+ from django.conf import settings
++from django.utils.functional import lazy, Promise
+ from django.utils import dateformat, numberformat
+-from django.utils.functional import lazy
+ from django.utils.translation import check_for_language, get_language, to_locale
+ 
+ # format_cache is a mapping from (format_type, lang) to the format string.
+@@ -106,6 +105,10 @@ def get_format(format_type, lang=None, use_l10n=None):
+     If use_l10n is provided and is not None, it forces the value to
+     be localized (or not), overriding the value of settings.USE_L10N.
+     """
++    # Convert lazy format_type to string
++    if isinstance(format_type, Promise):
++        format_type = str(format_type)
++    
+     if use_l10n is None:
+         try:
+             use_l10n = settings._USE_L10N_INTERNAL
+diff --git a/fix_formats.py b/fix_formats.py
+new file mode 100644
+index 0000000000..a7d01adb6e
+--- /dev/null
++++ b/fix_formats.py
+@@ -0,0 +1,17 @@
++# This script will show the exact changes needed
++
++print("""
++The fix needs to:
++1. Import Promise from django.utils.functional
++2. In get_format(), convert format_type to string if it's a Promise
++3. Use the string version for getattr calls and cache keys
++
++Changes to /testbed/django/utils/formats.py:
++
++1. Add import:
++   from django.utils.functional import lazy, Promise
++
++2. Modify get_format() to handle lazy format_type:
++   - Convert format_type to string if it's a Promise before using it
++   - Use the string version for cache_key and getattr
++""")
+diff --git a/fix_imports.py b/fix_imports.py
+new file mode 100644
+index 0000000000..917fba2635
+--- /dev/null
++++ b/fix_imports.py
+@@ -0,0 +1,21 @@
++# Read the file
++with open('/testbed/django/utils/formats.py', 'r') as f:
++    lines = f.readlines()
++
++# Find and remove duplicate imports
++new_lines = []
++seen_imports = set()
++for line in lines:
++    if line.strip().startswith('from django.utils.functional import'):
++        if 'lazy, Promise' in line:
++            if 'django.utils.functional' not in seen_imports:
++                new_lines.append(line)
++                seen_imports.add('django.utils.functional')
++    else:
++        new_lines.append(line)
++
++# Write back
++with open('/testbed/django/utils/formats.py', 'w') as f:
++    f.writelines(new_lines)
++
++print("Imports fixed!")
+diff --git a/get_format_fixed.py b/get_format_fixed.py
+new file mode 100644
+index 0000000000..6745d043e9
+--- /dev/null
++++ b/get_format_fixed.py
+@@ -0,0 +1,48 @@
++def get_format(format_type, lang=None, use_l10n=None):
++    """
++    For a specific format type, return the format for the current
++    language (locale). Default to the format in the settings.
++    format_type is the name of the format, e.g. 'DATE_FORMAT'.
++
++    If use_l10n is provided and is not None, it forces the value to
++    be localized (or not), overriding the value of settings.USE_L10N.
++    """
++    # Convert lazy format_type to string
++    if isinstance(format_type, Promise):
++        format_type = str(format_type)
++    
++    if use_l10n is None:
++        try:
++            use_l10n = settings._USE_L10N_INTERNAL
++        except AttributeError:
++            use_l10n = settings.USE_L10N
++    if use_l10n and lang is None:
++        lang = get_language()
++    cache_key = (format_type, lang)
++    try:
++        return _format_cache[cache_key]
++    except KeyError:
++        pass
++
++    # The requested format_type has not been cached yet. Try to find it in any
++    # of the format_modules for the given lang if l10n is enabled. If it's not
++    # there or if l10n is disabled, fall back to the project settings.
++    val = None
++    if use_l10n:
++        for module in get_format_modules(lang):
++            val = getattr(module, format_type, None)
++            if val is not None:
++                break
++    if val is None:
++        if format_type not in FORMAT_SETTINGS:
++            return format_type
++        val = getattr(settings, format_type)
++    elif format_type in ISO_INPUT_FORMATS:
++        # If a list of input formats from one of the format_modules was
++        # retrieved, make sure the ISO_INPUT_FORMATS are in this list.
++        val = list(val)
++        for iso_input in ISO_INPUT_FORMATS.get(format_type, ()):
++            if iso_input not in val:
++                val.append(iso_input)
++    _format_cache[cache_key] = val
++    return val
+diff --git a/test_reproduce_issue.py b/test_reproduce_issue.py
+new file mode 100644
+index 0000000000..81e4d3f196
+--- /dev/null
++++ b/test_reproduce_issue.py
+@@ -0,0 +1,61 @@
++import os
++import sys
++import django
++from django.conf import settings
++
++# Configure Django settings
++if not settings.configured:
++    settings.configure(
++        DEBUG=True,
++        USE_L10N=True,
++        USE_I18N=True,
++        LANGUAGE_CODE='en-us',
++        SECRET_KEY='test-secret-key',
++    )
++
++django.setup()
++
++from django.utils import formats
++from django.utils.functional import lazy
++from django.utils.translation import gettext_lazy
++
++# Test 1: Direct call with lazy string
++print("Test 1: Direct call with lazy string")
++try:
++    lazy_format = gettext_lazy('Y-m-d')
++    print(f"Lazy format type: {type(lazy_format)}")
++    print(f"Lazy format value: {lazy_format}")
++    result = formats.get_format(lazy_format)
++    print(f"Result: {result}")
++    print("SUCCESS: Direct call with lazy string works")
++except Exception as e:
++    print(f"ERROR: {type(e).__name__}: {e}")
++
++print("\n" + "="*50 + "\n")
++
++# Test 2: Using date_format with lazy string
++print("Test 2: Using date_format with lazy string")
++try:
++    from datetime import date
++    lazy_format = gettext_lazy('Y-m-d')
++    result = formats.date_format(date(2023, 1, 15), lazy_format)
++    print(f"Result: {result}")
++    print("SUCCESS: date_format with lazy string works")
++except Exception as e:
++    print(f"ERROR: {type(e).__name__}: {e}")
++
++print("\n" + "="*50 + "\n")
++
++# Test 3: Template filter simulation
++print("Test 3: Template filter simulation")
++try:
++    from django.template import Template, Context
++    t = Template("{{ my_date|date:_('Y-m-d') }}")
++    context = Context({'my_date': date(2023, 1, 15)})
++    result = t.render(context)
++    print(f"Result: {result}")
++    print("SUCCESS: Template filter with lazy string works")
++except Exception as e:
++    print(f"ERROR: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/test_reproduce_issue2.py b/test_reproduce_issue2.py
+new file mode 100644
+index 0000000000..c04c1159d6
+--- /dev/null
++++ b/test_reproduce_issue2.py
+@@ -0,0 +1,68 @@
++import os
++import sys
++import django
++from django.conf import settings
++
++# Configure Django settings
++if not settings.configured:
++    settings.configure(
++        DEBUG=True,
++        USE_L10N=True,
++        USE_I18N=True,
++        LANGUAGE_CODE='en-us',
++        SECRET_KEY='test-secret-key',
++        TEMPLATES=[{
++            'BACKEND': 'django.template.backends.django.DjangoTemplates',
++        }],
++    )
++
++django.setup()
++
++from django.utils import formats
++from django.utils.functional import lazy
++from django.utils.translation import gettext_lazy
++
++# Test 1: Direct call with lazy string
++print("Test 1: Direct call with lazy string")
++try:
++    lazy_format = gettext_lazy('Y-m-d')
++    print(f"Lazy format type: {type(lazy_format)}")
++    print(f"Lazy format value: {lazy_format}")
++    result = formats.get_format(lazy_format)
++    print(f"Result: {result}")
++    print("SUCCESS: Direct call with lazy string works")
++except Exception as e:
++    print(f"ERROR: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++print("\n" + "="*50 + "\n")
++
++# Test 2: Using date_format with lazy string
++print("Test 2: Using date_format with lazy string")
++try:
++    from datetime import date
++    lazy_format = gettext_lazy('Y-m-d')
++    result = formats.date_format(date(2023, 1, 15), lazy_format)
++    print(f"Result: {result}")
++    print("SUCCESS: date_format with lazy string works")
++except Exception as e:
++    print(f"ERROR: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
++
++print("\n" + "="*50 + "\n")
++
++# Test 3: Template filter simulation
++print("Test 3: Template filter simulation")
++try:
++    from django.template import Template, Context
++    t = Template("{{ my_date|date:_('Y-m-d') }}")
++    context = Context({'my_date': date(2023, 1, 15)})
++    result = t.render(context)
++    print(f"Result: {result}")
++    print("SUCCESS: Template filter with lazy string works")
++except Exception as e:
++    print(f"ERROR: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()

@@ -1,0 +1,61 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..d55546e7e 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -584,6 +584,29 @@ class Documenter:
+         else:
+             return 'docstring of %s' % fullname
+ 
++    def _find_attr_doc(self, attr_docs: Dict[Tuple[str, str], List[str]],
++                       namespace: str, attrname: str,
++                       parent: Any = None) -> Optional[List[str]]:
++        """Find the docstring of the attribute *attrname* in *attr_docs*.
++
++        In case the attribute is a data member inherited from a base class,
++        the docstring is defined in the base class namespace.  So the
++        namespaces of the base classes are searched as well.
++        """
++        namespaces = [namespace]
++        if inspect.isclass(parent):
++            namespaces = [safe_getattr(cls, '__qualname__', namespace)
++                          for cls in parent.__mro__]
++            if namespace not in namespaces:
++                namespaces.append(namespace)
++
++        for ns in namespaces:
++            doc = attr_docs.get((ns, attrname))
++            if doc:
++                return doc
++
++        return None
++
+     def add_content(self, more_content: Optional[StringList], no_docstring: bool = False
+                     ) -> None:
+         """Add content from docstrings, attribute documentation and user."""
+@@ -597,12 +620,14 @@ class Documenter:
+         if self.analyzer:
+             attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
+-                key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
+-                if key in attr_docs:
++                namespace = '.'.join(self.objpath[:-1])
++                attrname = self.objpath[-1]
++                doc = self._find_attr_doc(attr_docs, namespace, attrname, self.parent)
++                if doc:
+                     no_docstring = True
+                     # make a copy of docstring for attributes to avoid cache
+                     # the change of autodoc-process-docstring event.
+-                    docstrings = [list(attr_docs[key])]
++                    docstrings = [list(doc)]
+ 
+                     for i, line in enumerate(self.process_doc(docstrings)):
+                         self.add_line(line, sourcename, i)
+@@ -746,7 +771,7 @@ class Documenter:
+                         keep = has_doc or self.options.undoc_members
+                 else:
+                     keep = False
+-            elif (namespace, membername) in attr_docs:
++            elif self._find_attr_doc(attr_docs, namespace, membername, self.object):
+                 if want_all and isprivate:
+                     if self.options.private_members is None:
+                         keep = False

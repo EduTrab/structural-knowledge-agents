@@ -1,0 +1,50 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..d7eb8d1f7 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -356,13 +356,44 @@ class MarkDecorator:
+ 
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
++    """Obtain the unpacked marks that are stored on an object.
++
++    When ``obj`` is a class, the marks of all the classes in its method
++    resolution order are taken into account, so that marks declared on multiple
++    base classes are not lost (see :func:`get_marks_from_mro`).
++    """
++    if inspect.isclass(obj):
++        return get_marks_from_mro(obj)
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]
+     return normalize_mark_list(mark_list)
+ 
+ 
++def get_marks_from_mro(cls: type) -> List[Mark]:
++    """Gather the marks stored on a class and all of its base classes.
++
++    When a class inherits from multiple base classes that each define their own
++    ``pytestmark`` attribute, a plain attribute lookup only resolves the mark of
++    the first class in the MRO, losing the marks of the others. To preserve all
++    of them, the ``pytestmark`` of every class in the MRO is collected. Marks
++    are deduplicated (keeping the first occurrence, i.e. following MRO order) to
++    avoid duplicates when a subclass copies its parents' marks into its own
++    ``pytestmark``.
++    """
++    seen = set()
++    marks: List[Mark] = []
++    for klass in cls.__mro__:
++        mark_list = klass.__dict__.get("pytestmark", [])
++        if not isinstance(mark_list, list):
++            mark_list = [mark_list]
++        for mark in normalize_mark_list(mark_list):
++            if id(mark) not in seen:
++                seen.add(id(mark))
++                marks.append(mark)
++    return marks
++
++
+ def normalize_mark_list(
+     mark_list: Iterable[Union[Mark, MarkDecorator]]
+ ) -> Iterable[Mark]:

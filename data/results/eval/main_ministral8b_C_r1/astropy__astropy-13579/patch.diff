@@ -1,0 +1,69 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..61779d9cc 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -245,36 +245,53 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+     def world_to_pixel_values(self, *world_arrays):
+         """
+         Convert world coordinates to pixel coordinates.
+         """
+-        world_arrays = tuple(map(np.asanyarray, world_arrays))
++        world_arrays = tuple(map(np.asanyarray, world_arrays))
+         
+-        world_arrays_new = []
+-        iworld_curr = -1
++        # Create a list of world arrays with the same length as the original WCS
++        world_arrays_new = []
++        
++        # For each world dimension in the original WCS
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+-                iworld_curr += 1
+-                world_arrays_new.append(world_arrays[iworld_curr])
++                # If this world dimension is kept, use the corresponding input array
++                world_arrays_new.append(world_arrays[self._world_keep.tolist().index(iworld)])
+             else:
+-                world_arrays_new.append(1.)
++                # For dropped dimensions, we need to find a way to handle them
++                # For spectral dimensions, we need to use the CRVAL
++                if self._wcs.wcs.ctype[iworld] == "WAVE":
++                    # Use the CRVAL for spectral dimensions
++                    world_arrays_new.append(self._wcs.wcs.crval[iworld])
++                else:
++                    # For other dropped dimensions, use 1.0 as a default
++                    world_arrays_new.append(1.0)
+         
+-        world_arrays_new = np.broadcast_arrays(*world_arrays_new)
++        # Broadcast the arrays
++        world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         
+-        pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++        # Convert to pixel coordinates
++        pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+         
+-        for ipixel in range(self._wcs.pixel_n_dim):
+-            if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+-                pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
++        # Adjust for slices
++        for ipixel in range(self._wcs.pixel_n_dim):
++            if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
++                pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
+         
+-        if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
+-            return pixel_arrays
++        # Detect the case of a length 0 array
++        if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
++            return pixel_arrays
+         
+-        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
++        # Select only the kept pixel dimensions
++        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
+         
+-        if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+-            pixel = pixel[0]
++        # If only one pixel dimension remains, return a scalar
++        if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
++            pixel = pixel[0]
+         
+-        return pixel
++        return pixel

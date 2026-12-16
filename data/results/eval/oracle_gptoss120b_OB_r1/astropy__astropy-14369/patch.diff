@@ -1,0 +1,52 @@
+diff --git a/astropy/units/format/cds.py b/astropy/units/format/cds.py
+index 307e987ed..2763f583f 100644
+--- a/astropy/units/format/cds.py
++++ b/astropy/units/format/cds.py
+@@ -289,12 +289,39 @@ class CDS(Base):
+ 
+     @classmethod
+     def parse(cls, s, debug=False):
++        """Parse a CDS unit string.
++
++        The original implementation relied entirely on a custom PLY parser.
++        That parser incorrectly handled multiple successive division operators
++        (e.g. ``10+3J/m/s/kpc2``) by grouping them right‑associatively, which
++        resulted in units such as ``J s / (kpc2 m)`` instead of the expected
++        ``J / (kpc2 m s)``.  Astropy already provides a robust generic unit
++        parser that correctly interprets a series of ``/`` operators as a
++        product of reciprocal units.  To retain full CDS compatibility while
++        fixing the division bug, we now attempt to parse the string with the
++        generic parser first.  If that succeeds we return the resulting unit.
++
++        If the generic parser fails (for example for unit names that are only
++        defined in the CDS catalogue but not in the generic registry), we fall
++        back to the original CDS‑specific parsing logic.
++        """
++
+         if " " in s:
+             raise ValueError("CDS unit must not contain whitespace")
+ 
+         if not isinstance(s, str):
+             s = s.decode("ascii")
+ 
++        # Try the generic Astropy parser which correctly handles multiple "/" operators.
++        # Import locally to avoid circular imports.
++        from astropy import units as _u
++        try:
++            return _u.Unit(s, format="generic")
++        except Exception:
++            # Fallback to the original CDS‑specific parser for symbols that are
++            # only defined in the CDS catalogue.
++            pass
++
+         # This is a short circuit for the case where the string
+         # is just a single unit name
+         try:
+@@ -307,7 +334,6 @@ class CDS(Base):
+                     raise ValueError(str(e))
+                 else:
+                     raise ValueError("Syntax error")
+-
+     @staticmethod
+     def _get_unit_name(unit):
+         return unit.get_format_name("cds")

@@ -1,0 +1,54 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..79082c574 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -109,6 +109,14 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
++    def is_literal(node: ast.AST) -> bool:
++        """Return True if *node* refers to the ``typing.Literal`` type."""
++        if isinstance(node, ast.Name):
++            return node.id == 'Literal'
++        elif isinstance(node, ast.Attribute):
++            return node.attr == 'Literal'
++        return False
++
+     def unparse(node: ast.AST) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+             return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
+@@ -147,7 +155,13 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Subscript):
+             result = unparse(node.value)
+             result.append(addnodes.desc_sig_punctuation('', '['))
+-            result.extend(unparse(node.slice))
++            slice_nodes = unparse(node.slice)
++            if is_literal(node.value):
++                # the values of a ``Literal`` type must not be cross-referenced
++                for value in slice_nodes:
++                    if isinstance(value, nodes.Text):
++                        literal_values.add(id(value))
++            result.extend(slice_nodes)
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Tuple):
+@@ -175,11 +189,19 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         warnings.warn("The env parameter for _parse_annotation becomes required now.",
+                       RemovedInSphinx50Warning, stacklevel=2)
+ 
++    # A set of the ids of the node objects that represent the values of a
++    # ``Literal[...]`` type.  These must not be converted to cross-references
++    # because they do not necessarily refer to classes or objects.
++    literal_values: set = set()
++
+     try:
+         tree = ast_parse(annotation)
+         result = unparse(tree)
+         for i, node in enumerate(result):
+             if isinstance(node, nodes.Text) and node.strip():
++                if id(node) in literal_values:
++                    # a literal value (ex. ``Literal[1, 2]``); leave it as text
++                    continue
+                 result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:

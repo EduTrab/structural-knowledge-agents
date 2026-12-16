@@ -1,0 +1,105 @@
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 0000000000..11f04b089e
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,21 @@
++import sympy as sp
++from sympy.parsing.sympy_parser import evaluateFalse
++import ast
++
++code = "Point2D(Integer(1),Integer(2))"
++node = ast.parse(code)
++node = evaluateFalse(node)
++print("AST after evaluateFalse:")
++print(ast.dump(node))
++
++# Now I'll try to evaluate it
++try:
++    compiled = compile(node, '<string>', 'eval')
++    res = eval(compiled, {"Integer": sp.Integer, "Point2D": sp.S('Point2D(Integer(1),Integer(2))')}, {})
++    print(f"Result: {res}")
++except Exception as e:
++    print(f"Error: {e}")
++return super(Point2D, cls).__new__(cls, *args, **kwargs)
++
++# Wait, I cannot easily monkeypatch Point2D.__new__ like this.
++# Let's just use the previous debug print in point.py.
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 73c20334d0..4269b4c825 100755
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -112,6 +112,7 @@ def __new__(cls, *args, **kwargs):
+ 
+         # unpack into coords
+         coords = args[0] if len(args) == 1 else args
++        print(f"DEBUG: coords={coords}, type(coords)={type(coords)}")
+ 
+         # check args and handle quickly handle Point instances
+         if isinstance(coords, Point):
+diff --git a/test_eval_expr.py b/test_eval_expr.py
+new file mode 100644
+index 0000000000..b3311f86f1
+--- /dev/null
++++ b/test_eval_expr.py
+@@ -0,0 +1,9 @@
++import sympy as sp
++from sympy.parsing.sympy_parser import eval_expr
++global_dict = {}
++exec('from sympy import *', global_dict)
++code = "Point2D(Integer(1),Integer(2))"
++# I'll use a dummy local_dict
++local_dict = {}
++res = eval_expr(code, local_dict, global_dict)
++print(f"Result: {res}")
+diff --git a/test_evaluate_false.py b/test_evaluate_false.py
+new file mode 100644
+index 0000000000..9f987fb969
+--- /dev/null
++++ b/test_evaluate_false.py
+@@ -0,0 +1,7 @@
++import ast
++from sympy.parsing.sympy_parser import evaluateFalse
++
++code = "Point2D (Integer (1 ),Integer (2 ))"
++node = ast.parse(code)
++node = evaluateFalse(node)
++print(ast.dump(node))
+diff --git a/test_evaluate_false_keywords.py b/test_evaluate_false_keywords.py
+new file mode 100644
+index 0000000000..ec53566452
+--- /dev/null
++++ b/test_evaluate_false_keywords.py
+@@ -0,0 +1,8 @@
++import ast
++from sympy.parsing.sympy_parser import evaluateFalse
++code = "Point2D(Integer(1),Integer(2))"
++node = ast.parse(code)
++node = evaluateFalse(node)
++for n in ast.walk(node):
++    if hasattr(n, 'keywords'):
++        print(f"Node {n} has keywords: {n.keywords}")
+diff --git a/test_evaluate_false_point.py b/test_evaluate_false_point.py
+new file mode 100644
+index 0000000000..9f70584c05
+--- /dev/null
++++ b/test_evaluate_false_point.py
+@@ -0,0 +1,6 @@
++import ast
++from sympy.parsing.sympy_parser import evaluateFalse
++code = "Point2D(Integer(1),Integer(2))"
++node = ast.parse(code)
++node = evaluateFalse(node)
++print(ast.dump(node))
+diff --git a/test_integer_type.py b/test_integer_type.py
+new file mode 100644
+index 0000000000..8943566f01
+--- /dev/null
++++ b/test_integer_type.py
+@@ -0,0 +1,6 @@
++import sympy as sp
++global_dict = {}
++exec('from sympy import *', global_dict)
++print(f"Type of Integer: {type(global_dict['Integer'])}")
++res = global_dict['Integer'](1)
++print(f"Result of Integer(1): {res}, Type: {type(res)}")

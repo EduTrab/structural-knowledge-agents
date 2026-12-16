@@ -1,0 +1,120 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.2cm,top=1.0cm,bottom=1.0cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\newcommand{\sect}[1]{\vspace{3pt}{\large\bfseries #1}\par\vspace{1pt}}
+\newcommand{\sub}[1]{\textbf{#1}\enspace}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\pagestyle{empty}
+
+\begin{document}
+{\small\color{gray} Neural Code Analysis 2026 - Midway Reporting - Max 2 pages}
+
+\begin{center}
+{\Large\bfseries From Code Understanding to Precise Edits: Evaluating Structural Reasoning in LLMs}
+\end{center}
+\vspace{-4pt}
+\textit{Team Members:} Eduardo Trabattoni (one student, 100 hours)
+
+\smallskip
+LLM agents often fix a bug but change more code than needed. Our hypothesis is that knowing the structure of the code, what depends on what and who calls whom, helps them make correct and localized edits. \textbf{Part~1} measures how well LLMs recover that structure. We ask them whether one statement depends on another through data or control flow, and whether information can flow between two variables, on \emph{CoRe Lite} (Python): a code-reasoning benchmark whose answers are verified, so errors are the model's and not the label's. We also ask them to build call graphs on the \emph{PyCG micro-benchmark}: 636 small programs with exact call graphs, grouped by language feature, chosen because calls are the structure we later give the agent. For each property and model we compute precision, recall, F1 and accuracy against the labels, compare with a majority baseline and with deterministic tools, and keep the per-model scores for RQ3. \textbf{Part~2} measures whether structure helps repair: \emph{mini-SWE-agent}, a minimal agent that only uses a shell, so differences come from the information it gets and not from its tools, fixes real GitHub issues from \emph{SWE-bench Verified}, whose tests were checked by humans, so ``resolved'' is reliable. \textbf{RQ3} links the two: is a model's own structural accuracy related to its repair success, and do weaker and stronger models benefit differently?
+
+\sect{Changes to the original plan}
+Part~2 now follows the design discussed with you: the agent first localizes the code to change, then fixes it, so that finding the right code and fixing it can be measured separately; the conditions differ only in what the agent receives in between. The localization is run once per task and repeat and shared by L, B and C, so they all start from the same functions.
+
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}lp{3.1cm}L@{}}
+\toprule
+Condition & Localization & Structure given before the fix (calls, callers, written variables of each localized function) \\
+\midrule
+A (baseline) & none & none \\
+L (added) & shared LLM step & none: separates the effect of localizing first from the effect of structure \\
+B & shared LLM step & extracted by the same LLM from the localized code \\
+C & shared LLM step & extracted by deterministic tools from the same code, so B and C differ only in \emph{who} extracts \\
+C2 (if time) & shared LLM step & as C, plus the data and control dependences inside each localized function (our dependence analysis) \\
+\bottomrule
+\end{tabularx}}
+
+C2 connects the two parts directly: Part~1 shows where models are weakest (dependences and information flow), and C2 gives the agent exactly that information, so C2 vs C tells whether filling the gap measured in Part~1 improves repair, or whether more structure only adds noise. Model, prompt (except the structure block), 64k context, temperature and evaluation are identical; all conditions get 75 steps in total, so A has more steps for fixing, and we report fix-phase steps separately. We keep all outcomes of the proposal: resolution with the SWE-bench tests (primary); for resolved patches, lines added and removed, files and functions touched, and edits outside the reference fix (unrelated or repeated edits); steps and tokens; and, on a blind manual review of 30 resolved patches, reuse of existing code and the task relevance of B's analysis. The paired tests (permutation, Holm correction) were written in the project log before the runs.
+
+The second change is the choice of models. Every comparison between conditions is made within one model, and the whole experiment runs on two models chosen to differ in strength: \textbf{Qwen3.8-27B} (open, medium size, served on the course cluster) and \textbf{gpt-6-luna} (commercial, through the course's OpenAI access). This keeps the proposal's contrast between a weaker and a stronger model, now measured by baseline resolution and Part~1 score, and keeps a commercial model; at list price gpt-6-luna needs about \$8 of the \$10 budget for both parts. We also asked via e-mail for further open models (Qwen3.5-9B, Ministral-3-8B, Gemma-4-12B, Devstral-Small-2-24B, Gemma-4-31B, gpt-oss-120b, DeepSeek-V4-Flash); if they become available, they extend the study to a grid of families and sizes, for two reasons: an effect of structure seen in one model could be a trait of its family or size rather than a general result, and RQ3 needs several levels of strength to see whether the benefit shrinks as models get stronger.
+
+Part~1 keeps only properties with verified labels: uninitialized variables and cyclomatic complexity are dropped (no verified labels, weak link to repair), PyCG call graphs are added, and written variables, which have no benchmark, are checked on the labelled functions below. For Part~2 we froze 30 SWE-bench Verified tasks before any run, 10 per difficulty level up to 4 hours (an easy-only pilot solved almost everything), with at most 3 gold files and at most 35\% from one repository, plus 30 reserve tasks; they were drawn with a fixed seed from metadata only, and the gold data never reaches the agent.
+
+\sect{Status of the project}
+\textbf{In short:} the whole experimental pipeline is built and validated; Part~1 is complete for Qwen3.8-27B (88\% accuracy on CoRe against a 52\% baseline); a 360-episode Part~2 pilot ran end to end; and a performance study cut the cost of a model from 7 to about 3 GPU-hours.
+
+\sub{Can the agent cheat?} Before trusting any number we checked what the agent can see: only the issue text, no future commits in git, and labels and gold patches never reach the agent jobs. The audit found and closed one leak, network access from the sandbox, and it was worth it: in the pilot two agents did try to download the upstream code and were blocked.
+
+\sub{Is the structure we give in C correct?} Our first extractor (Python \texttt{ast}, calls matched by name) was only an approximation, so we tested tools the same way we test the LLMs: on the PyCG benchmark, then on 25 real functions from our tasks, labelled blind by three independent LLM annotators and adjudicated by majority (agreement F1 0.99).
+
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}Lcccc@{}}
+\toprule
+F1 & our \texttt{ast} & Jedi & CodeQL & \textbf{PyCG} \\
+\midrule
+Call graph on the PyCG benchmark & 0.60 & 0.61 & 0.57 & \textbf{0.94} \\
+25 real functions: calls / callers (only the two used in C) & \textbf{0.98} / 0.35 & -- & -- & 0.88 / \textbf{0.98} \\
+\bottomrule
+\end{tabularx}}
+
+C therefore takes calls and written variables from \texttt{ast} (writes F1 0.93) and callers from PyCG, reaching F1 0.96 on the 25 functions. The LLM's own extraction scores 0.94 on the same functions, so B vs C is a fair contest between two good extractors, one deterministic and one not. For dependences we wrote a small CFG-based analysis (F1 0.99 on CoRe, 0.85 on the 25 functions), our deterministic baseline in Part~1 and the tool behind C2.
+
+\sub{How well does the model understand structure?} We ran Part~1 on Qwen3.8-27B (50 minutes on one GPU, no unparsable answers): 519 CoRe Lite questions on 60 distinct functions and the 636 PyCG programs, with the same prompts for every model; both rows are scored against the benchmark labels.
+
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}Lccccc@{}}
+\toprule
+F1 vs benchmark labels & data dep. & control dep. & information flow & all CoRe (519) & calls (PyCG, 636) \\
+\midrule
+Qwen3.8-27B & 0.90 & 0.95 & 0.79 & 0.88 & 0.88 \\
+Deterministic tools (our analysis / PyCG) & 0.98 & 0.99 & 0.99 & 0.99 & 0.94 \\
+\bottomrule
+\end{tabularx}}
+
+Qwen understands structure well but not perfectly: accuracy on CoRe is 88\% against a 52\% majority baseline (95\% CI 85--91\%, clustered by function), and 60\% of the call graphs are exactly right. Information flow, which needs multi-step reasoning, is the weak point, and the model misses dependences rather than inventing them (precision 0.95, recall 0.82), which is the gap condition C2 is meant to fill.
+
+\sub{Does Part~2 work end to end?} The cluster has no Docker, so we ported the SWE-bench evaluation to Apptainer (gold patches pass 5/5, empty patches 0/5) and ran a validation pilot before the final run: 30 tasks, four conditions, 3 repeats, 360 episodes (338 submitted, 16 at the step limit, 6 out of context), with an earlier design (whole files instead of functions, C from \texttt{ast} only). It did its job: the pipeline works end to end, and it exposed three problems that are now fixed. Docker Hub's rate limit broke 95 evaluations, which a first analysis counted as failures (images are now downloaded in advance and a missing evaluation stays missing); in 17 of 90 localizations the file was too large for the structure block (we now give the localized functions); and the agent lacked the project's dependencies.
+
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}Lcccc@{}}
+\toprule
+Pilot, Qwen3.8-27B (old design) & A & L & B & C \\
+\midrule
+Resolved (65 task--repeat pairs evaluated in all conditions) & 0.72 & 0.75 & 0.74 & 0.77 \\
+Lines changed / functions outside the reference fix (all patches; final run: resolved only) & 24.9 / 0.39 & 19.1 / 0.26 & 20.3 / 0.44 & 22.4 / 0.43 \\
+Tokens per episode, summed over all steps (localization, extraction included) & 533k & 409k & 438k & 457k \\
+\bottomrule
+\end{tabularx}}
+
+The mechanism works: the right file is ranked first in 92\% of episodes (function F1 0.62), the fix phase refers to the given functions in 94--98\% of cases, and the localized conditions need 14--23\% fewer tokens than A. Resolution differs by a few points only (Holm-corrected $p = 1$), and the pilot shows why: only 10 of the 30 tasks discriminate (13 always solved, 7 never), so the final run adds the 30 reserve tasks rather than a third repeat. The RQ3 analysis runs too: B's structure agrees with the tools at 0.89 on these localizations, but there is no evidence yet of a link with success (B: $r = 0.15$, $p = 0.28$, 53 episodes; placebo checks L and C, which never see B's structure: $r = -0.03$, $-0.07$).
+
+\sub{Can we afford it? A performance study.} The pilot took about 7 GPU-hours per model. Following the HPC recipe (measure, compare with the hardware's theoretical bound, change one thing at a time) we found an idle GPU (7.6 of 12 agents with a request on it in the production run) and 3.3\,s lost per shell command on the shared file system. Packing each container into one image file with a small writable overlay (0.4\,s per command) and 24 agents per GPU raised a fixed benchmark from 15.1 to 33.6 agent steps per minute (\textbf{$\times$2.2}): about \textbf{3 GPU-hours per model}, close to the 2.1--2.5 bound, and far less load on the file system shared with the other students. Speculative decoding was 20\% slower in a separate paired test and was dropped. Everything runs as one command per model that refuses to start if anything is missing, stops itself when failures pile up and stamps every result with the code version; its smoke test (a short 5-task run of all conditions) passed with no errors.
+
+\sect{Detailed schedule until the project deadline (16 December 2026)}
+{\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{1.7cm}L>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+When & What & Why it fits in time \\
+\midrule
+\textbf{24--30 Nov} Qwen run & Download remaining images, smoke test with the final C, then 30 tasks $\times$ A/L/B/C $\times$ 2 repeats, plus the 30 reserve tasks; pre-registered tests and all patch metrics. & 3 GPU-h per 30 tasks, one night each on one GPU; the analysis scripts already ran on the pilot. \\
+\midrule
+\textbf{25 Nov--3 Dec} gpt-6-luna & Confirm the price, 5-task check, Part~1, then Part~2 with the same tasks and conditions. & No GPU; about \$8 of \$10 at list price (else one repeat); only the model endpoint changes. \\
+\midrule
+\textbf{1--7 Dec} Extensions & Only if granted and the core is done (go/no-go 1 Dec): other open models, medium size first (4 GPU-h each); then C2 on Qwen (+1 GPU-h). & A new model is a registry line and a smoke test; large ones need a multi-GPU exception. C2's tool is already written and tested. \\
+\midrule
+\textbf{8--12 Dec} Analysis & RQ3 (B's accuracy vs success; does the weaker model gain more from C?), Part~1 score vs gain from structure, traces and failure types, contamination check (issue only $\rightarrow$ guess the file), blind review of 30 resolved patches (reuse, relevance of B's analysis). & Scripts exist and run on CPU in minutes; the blind review is about one day of manual work. \\
+\midrule
+\textbf{13--16 Dec} Wrap-up & Report, presentation, AI-use statement, cluster cleanup. & Figures come from the scripts; methods and decisions are already logged. \\
+\bottomrule
+\end{tabularx}}
+
+\textbf{Risks and fallbacks.} If gpt-6-luna is not allowed or costs more than listed, it runs Part~1 and one Part~2 repeat, and the weak/strong contrast falls back on whichever second model we get. The core needs no further model: with Qwen and gpt-6-luna the study is complete, and extra models only broaden it. Threats we will discuss: tasks up to 4 hours, Python only, tools as references rather than ground truth, and few model families.
+\end{document}

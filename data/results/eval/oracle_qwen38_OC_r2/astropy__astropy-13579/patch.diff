@@ -1,0 +1,74 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..f464d561e 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -246,15 +246,66 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++        # Store the indices (in the full WCS world axis ordering) of the world
++        # dimensions that have been dropped and their corresponding pixel
++        # dimension, so that we can solve for their world values below.
++        dropped_world = []
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+                 world_arrays_new.append(1.)
+-
+-        world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+-        pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++                dropped_world.append(iworld)
++
++        world_arrays_new = list(np.broadcast_arrays(*world_arrays_new))
++
++        if dropped_world:
++            # A dropped world dimension has a fixed pixel value (given by the
++            # integer slice). When the WCS has coupled axes (e.g. a non-trivial
++            # PC matrix), the value of the dropped world dimension affects the
++            # pixel values of the kept dimensions. We therefore need to find
++            # the world value of each dropped dimension that corresponds to its
++            # fixed pixel value. This is done with a simple iterative
++            # (Newton-Raphson) approach.
++            dropped_pixel = []
++            acm = self._wcs.axis_correlation_matrix
++            for iworld in dropped_world:
++                for ipixel in range(self._wcs.pixel_n_dim):
++                    if ipixel in self._pixel_keep:
++                        continue
++                    if acm[iworld, ipixel]:
++                        dropped_pixel.append(ipixel)
++                        break
++
++            for _ in range(50):
++                pixel_full = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++                converged = True
++                for iworld, ipixel in zip(dropped_world, dropped_pixel):
++                    target = self._slices_pixel[ipixel]
++                    residual = pixel_full[ipixel] - target
++                    world = world_arrays_new[iworld]
++                    delta = np.maximum(np.abs(world) * 1e-8, 1e-8)
++                    world_plus = list(world_arrays_new)
++                    world_plus[iworld] = world + delta
++                    world_minus = list(world_arrays_new)
++                    world_minus[iworld] = world - delta
++                    deriv = (self._wcs.world_to_pixel_values(*world_plus)[ipixel]
++                             - self._wcs.world_to_pixel_values(*world_minus)[ipixel]) / (2 * delta)
++                    # Where the dropped world dimension does not influence its
++                    # pixel (deriv == 0), the result is independent of it, so no
++                    # correction is possible or needed.
++                    step = np.divide(residual, deriv, out=np.zeros_like(deriv),
++                                     where=np.abs(deriv) > 1e-15)
++                    if np.any(step != 0):
++                        converged = False
++                    world_arrays_new[iworld] = world - step
++                if converged:
++                    break
++
++            pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++        else:
++            pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+ 
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:

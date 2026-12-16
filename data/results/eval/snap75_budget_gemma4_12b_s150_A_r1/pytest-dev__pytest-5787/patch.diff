@@ -1,0 +1,148 @@
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..279922cfa
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,142 @@
++import pytest
++from _pytest._code.code import ExceptionInfo, FormattedExcinfo
++from _pytest.reports import TestReport
++import sys
++
++def test_chained_exception_with_from():
++    try:
++        try:
++            raise ValueError(11)
++        except Exception as e1:
++            raise ValueError(12) from e1
++    except Exception as e2:
++        raise ValueError(13) from e2
++
++if __name__ == "__main__":
++    try:
++        test_chained_exception_with_from()
++    except ValueError as e:
++        excinfo = sys.exc_info()
++        ei = ExceptionInfo(excinfo)
++        fm = FormattedExcinfo(
++            showlocals=False,
++            style="long",
++            abspath=False,
++            tbfilter=True,
++            funcargs=False,
++            truncate_locals=True,
++            chain=True,
++        )
++        repr_obj = fm.repr_excinfo(ei)
++        
++        # Manually simulate the report object
++        rep = TestReport(
++            nodeid="test_chained_exception_with_from",
++            location=(None, 0, None),
++            keywords={},
++            outcome="failed",
++            longrepr=repr_obj,
++            when="call",
++            duration=0,
++            user_properties=None,
++        )
++        
++        # Call _to_json
++        # I need to access _to_json which is a nested function in TestReport class
++        # So I need to call it through TestReport.
++        # But _to_json is not a method of TestReport, it's a nested function in _to_json.
++        # Wait, I'll just copy the _to_json function and use it.
++        
++        def disassembled_report(rep):
++            reprtraceback = rep.longrepr.reprtraceback.__dict__.copy()
++            reprcrash = rep.longrepr.reprcrash.__dict__.copy()
++
++            new_entries = []
++            for entry in reprtraceback["reprentries"]:
++                entry_data = {
++                    "type": type(entry).__name__,
++                    "data": entry.__dict__.copy(),
++                }
++                for key, value in entry_data["data"].items():
++                    if hasattr(value, "__dict__"):
++                        entry_data["data"][key] = value.__dict__.copy()
++                new_entries.append(entry_data)
++
++            reprtraceback["reprentries"] = new_entries
++            return {
++                "reprcrash": reprcrash,
++                "reprtraceback": reprtraceback,
++            }
++
++        data = {
++            "nodeid": rep.nodeid,
++            "location": rep.location,
++            "keywords": rep.keywords,
++            "outcome": rep.outcome,
++            "longrepr": disassembled_report(rep),
++            "when": rep.when,
++            "duration": rep.duration,
++            "user_properties": rep.user_properties,
++        }
++        print(f"Serialized data: {data}")
++
++        # Call _from_json
++        # I'll copy _from_json as well
++        def _from_json(reportdict):
++            if reportdict["longrepr"]:
++                if (
++                    "reprcrash" in reportdict["longrepr"]
++                    and "reprtraceback" in reportdict["longrepr"]
++                ):
++
++                    reprtraceback = reportdict["longrepr"]["reprtraceback"]
++                    reprcrash = reportdict["longrepr"]["reprcrash"]
++
++                    unserialized_entries = []
++                    reprentry = None
++                    for entry_data in reprtraceback["reprentries"]:
++                        data = entry_data["data"]
++                        entry_type = entry_data["type"]
++                        if entry_type == "ReprEntry":
++                            reprfuncargs = None
++                            reprfileloc = None
++                            reprlocals = None
++                            if data["reprfuncargs"]:
++                                reprfuncargs = ReprFuncArgs(**data["reprfuncargs"])
++                            if data["reprfileloc"]:
++                                reprfileloc = ReprFileLocation(**data["reprfileloc"])
++                            if data["reprlocals"]:
++                                reprlocals = ReprLocals(data["reprlocals"]["lines"])
++
++                            reprentry = ReprEntry(
++                                lines=data["lines"],
++                                reprfuncargs=reprfuncargs,
++                                reprlocals=reprlocals,
++                                filelocrepr=reprfileloc,
++                                style=data["style"],
++                            )
++                        elif entry_type == "ReprEntryNative":
++                            reprentry = ReprEntryNative(data["lines"])
++                        else:
++                            # This will fail if we don't have ReprEntryNative available
++                            # and some other classes
++                            pass
++                        unserialized_entries.append(reprentry)
++                    reprtraceback["reprentries"] = unserialized_entries
++
++                    exception_info = ReprExceptionInfo(
++                        reprtraceback=ReprTraceback(**reprtraceback),
++                        reprcrash=ReprFileLocation(**reprcrash),
++                    )
++
++                    for section in reportdict["longrepr"]["sections"]:
++                        exception_info.addsection(*section)
++                    reportdict["longrepr"] = exception_info
++
++            return TestReport(**reportdict)
++
++        new_rep = _from_json(data)
++        print(f"Deserialized longrepr type: {type(new_rep.longrepr)}")
++        print(f"Deserialized chain length: {len(new_rep.longrepr.chain)}")
++        print(f"Deserialized chain: {new_rep.longrepr.chain}")
++

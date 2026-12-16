@@ -1,0 +1,64 @@
+diff --git a/pylint/config/argument.py b/pylint/config/argument.py
+index 30a5fd175..980e4d338 100644
+--- a/pylint/config/argument.py
++++ b/pylint/config/argument.py
+@@ -111,10 +111,58 @@ def _regex_transformer(value: str) -> Pattern[str]:
+         raise argparse.ArgumentTypeError(msg) from e
+ 
+ 
++def _split_top_level_commas(value: str) -> list[str]:
++    """Split a comma separated list of regular expressions.
++
++    Commas that are part of a regular expression (i.e. inside a ``(...)``
++    group, a ``[...]`` character class, or a ``{...}`` quantifier) are not
++    treated as separators, so that any valid regular expression can be
++    expressed in an option such as ``bad-names-rgxs``.
++    """
++    if not value:
++        return []
++    parts: list[str] = []
++    current: list[str] = []
++    depth = 0
++    in_char_class = False
++    i = 0
++    length = len(value)
++    while i < length:
++        char = value[i]
++        if char == "\\" and i + 1 < length:
++            # Keep escaped characters as-is, they cannot be separators.
++            current.append(value[i : i + 2])
++            i += 2
++            continue
++        if in_char_class:
++            current.append(char)
++            if char == "]":
++                in_char_class = False
++            i += 1
++            continue
++        if char == "[":
++            in_char_class = True
++            current.append(char)
++        elif char in "({":
++            depth += 1
++            current.append(char)
++        elif char in ")}":
++            depth -= 1
++            current.append(char)
++        elif char == "," and depth == 0:
++            parts.append("".join(current))
++            current = []
++        else:
++            current.append(char)
++        i += 1
++    parts.append("".join(current))
++    return [part.strip() for part in parts if part.strip()]
++
++
+ def _regexp_csv_transfomer(value: str) -> Sequence[Pattern[str]]:
+     """Transforms a comma separated list of regular expressions."""
+     patterns: list[Pattern[str]] = []
+-    for pattern in _csv_transformer(value):
++    for pattern in _split_top_level_commas(value):
+         patterns.append(_regex_transformer(pattern))
+     return patterns
+ 

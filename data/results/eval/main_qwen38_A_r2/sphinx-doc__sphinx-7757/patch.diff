@@ -1,0 +1,44 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..184fbe248 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -519,22 +519,31 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     # parameters
+     args = definition.args
+     params = []
++    if hasattr(args, "posonlyargs"):  # for py38+
++        posonlyargs = args.posonlyargs  # type: ignore
++    else:
++        posonlyargs = []
++    positionals = len(posonlyargs) + len(args.args)
++
++    def get_default(j: int) -> Any:
++        # Return the default value for the positional argument at
++        # the *j*-th position (counting positional-only args first)
++        if j >= positionals - len(args.defaults):
++            return ast_unparse(args.defaults[j - (positionals - len(args.defaults))])
++        else:
++            return Parameter.empty
+ 
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=get_default(i), annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
+-        else:
+-            default = Parameter.empty
+-
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+         params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
++                                default=get_default(len(posonlyargs) + i),
++                                annotation=annotation))
+ 
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty

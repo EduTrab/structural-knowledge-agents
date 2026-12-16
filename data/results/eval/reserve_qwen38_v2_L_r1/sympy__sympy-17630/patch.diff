@@ -1,0 +1,41 @@
+diff --git a/sympy/matrices/expressions/blockmatrix.py b/sympy/matrices/expressions/blockmatrix.py
+index 95302a05ca..844ec10484 100755
+--- a/sympy/matrices/expressions/blockmatrix.py
++++ b/sympy/matrices/expressions/blockmatrix.py
+@@ -2,6 +2,7 @@
+ 
+ from sympy import ask, Q
+ from sympy.core import Basic, Add
++from sympy.core.compatibility import reduce
+ from sympy.core.compatibility import range
+ from sympy.strategies import typed, exhaust, condition, do_one, unpack
+ from sympy.strategies.traverse import bottom_up
+@@ -164,7 +165,22 @@ def structurally_equal(self, other):
+     def _blockmul(self, other):
+         if (isinstance(other, BlockMatrix) and
+                 self.colblocksizes == other.rowblocksizes):
+-            return BlockMatrix(self.blocks*other.blocks)
++            # Multiply the blocks explicitly, using matrix-expression
++            # aware arithmetic.  Using ``self.blocks*other.blocks`` (the
++            # generic Matrix multiplication) would simplify the zero
++            # products to the scalar ``Zero`` instead of a ``ZeroMatrix``
++            # which is not a valid block (see issue #18084).
++            self_blocks = self.blocks
++            other_blocks = other.blocks
++            rows, inner = self.blockshape
++            cols = other.blockshape[1]
++            blocks = [[
++                reduce(lambda a, b: a + b,
++                       [self_blocks[i, k]*other_blocks[k, j]
++                        for k in range(inner)])
++                for j in range(cols)]
++                for i in range(rows)]
++            return BlockMatrix(blocks)
+ 
+         return self * other
+ 
+@@ -570,3 +586,4 @@ def blockcut(expr, rowsizes, colsizes):
+     return BlockMatrix([[MatrixSlice(expr, rowbound, colbound)
+                          for colbound in colbounds]
+                          for rowbound in rowbounds])
++

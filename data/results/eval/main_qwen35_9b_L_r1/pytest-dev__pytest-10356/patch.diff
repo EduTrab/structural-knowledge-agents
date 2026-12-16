@@ -1,0 +1,36 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..5b0e402e9 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -356,7 +356,30 @@ class MarkDecorator:
+ 
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
++    """Obtain the unpacked marks that are stored on an object.
++    
++    If the object is a class, marks from all classes in the MRO are collected,
++    with duplicates removed (keeping the first occurrence by MRO order).
++    """
++    import inspect
++    
++    if inspect.isclass(obj):
++        # Collect marks from all classes in the MRO, deduplicating by name
++        seen_names = set()
++        marks = []
++        for cls in obj.__mro__:
++            mark_list = getattr(cls, "pytestmark", [])
++            if not isinstance(mark_list, list):
++                mark_list = [mark_list]
++            for mark in mark_list:
++                mark_name = getattr(mark, "name", None)
++                if mark_name not in seen_names:
++                    seen_names.add(mark_name)
++                    # Normalize the mark to handle MarkDecorator instances
++                    marks.append(next(normalize_mark_list([mark])))
++        return iter(marks)
++    
++    # For non-class objects, use the original behavior
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]

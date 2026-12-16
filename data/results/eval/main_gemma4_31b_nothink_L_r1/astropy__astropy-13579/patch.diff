@@ -1,0 +1,53 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..d6967c06d 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -246,20 +246,33 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++        dropped_world = [w for w in range(self._wcs.world_n_dim) if w not in self._world_keep]
++        dropped_pixel = [p for p in range(self._wcs.pixel_n_dim) if p not in self._pixel_keep]
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
+-
++                world_arrays_new.append(np.zeros_like(world_arrays[0]) if iworld_curr != -1 else np.zeros(1))
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+-
++        for iworld in dropped_world:
++            idx = dropped_world.index(iworld)
++            ipix = dropped_pixel[idx]
++            slc = self._slices_pixel[ipix]
++            pix_val = slc if isinstance(slc, numbers.Integral) else (slc.start if slc.start is not None else 0)
++            curr_pix_val = pixel_arrays[ipix]
++            diff = pix_val - curr_pix_val
++            try:
++                cdelt = self._wcs.wcs.cdelt[iworld]
++            except AttributeError:
++                cdelt = 1.0
++            world_arrays_new[iworld] += diff * cdelt
++            world_arrays_new = np.broadcast_arrays(*world_arrays_new)
++            pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+                 pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
+-
+         # Detect the case of a length 0 array
+         if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
+             return pixel_arrays
+@@ -267,6 +280,10 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+             pixel = pixel[0]
+         return pixel
++        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
++        if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
++            pixel = pixel[0]
++        return pixel
+ 
+     @property
+     def world_axis_object_components(self):

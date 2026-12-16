@@ -1,0 +1,47 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..122b8a34f 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -620,7 +620,18 @@ class StratifiedKFold(_BaseKFold):
+         super().__init__(n_splits, shuffle, random_state)
+ 
+     def _make_test_folds(self, X, y=None):
+-        rng = self.random_state
++        # self.random_state can be None, an int or a np.random.RandomState instance.
++        # The original implementation used the same rng for every class,
++        # which meant that when shuffle=True each class received the identical
++        # permutation. This resulted in only the order of the folds being shuffled
++        # while the composition of each fold remained deterministic, contradicting
++        # the documented behaviour. To fix this we create a fresh RandomState
++        # for each class. check_random_state converts the user supplied seed
++        # into a RandomState (or None). When shuffling, we draw a new seed
++        # from this base generator for each class and instantiate a new
++        # RandomState with that seed, ensuring independent but reproducible
++        # shuffles per class.
++        base_rng = check_random_state(self.random_state) if self.shuffle else None
+         y = np.asarray(y)
+         type_of_target_y = type_of_target(y)
+         allowed_target_types = ('binary', 'multiclass')
+@@ -651,10 +662,18 @@ class StratifiedKFold(_BaseKFold):
+         # NOTE: Passing the data corresponding to ith class say X[y==class_i]
+         # will break when the data is not 100% stratifiable for all classes.
+         # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
+-        per_cls_cvs = [
+-            KFold(self.n_splits, shuffle=self.shuffle,
+-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
+-            for count in y_counts]
++        # Generate a KFold splitter for each class.  When shuffling we
++        # provide a *different* RandomState to each splitter so that the
++        # intra-class ordering varies across classes.
++        per_cls_cvs = []
++        for count in y_counts:
++            if self.shuffle:
++                seed = base_rng.randint(np.iinfo(np.int32).max)
++                rnd = np.random.RandomState(seed)
++            else:
++                rnd = None
++            cv = KFold(self.n_splits, shuffle=self.shuffle, random_state=rnd)
++            per_cls_cvs.append(cv.split(np.zeros(max(count, self.n_splits))))
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):

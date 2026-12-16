@@ -1,0 +1,48 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..113032730 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -356,7 +356,42 @@ class MarkDecorator:
+ 
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
++    """Obtain the unpacked marks that are stored on an object.
++
++    If the object is a class, we also collect marks of parent classes.
++    We use the MRO to get a list of marks that is consistent with Python's
++    MRO-based attribute lookup for the class.
++
++    :param obj:
++        A function or class (functions are really just treated like
++        other objects, though), which can have `pytestmark`
++        attribute(s).
++    :returns: A list of Mark objects, the closest mark applied to an object
++        with highest precedence.
++    """
++    if inspect.isclass(obj):
++        # Collect the marks of the class and all its parent classes, in MRO
++        # order. This way marks applied to several base classes are all
++        # preserved (previously only the closest class defining ``pytestmark``
++        # in the MRO was considered), while the closest class's marks take
++        # highest precedence, mirroring normal MRO attribute lookup.
++        unpacked: List[Mark] = []
++        seen: List[Mark] = []
++        for cls in obj.__mro__:
++            # Only consider the marks defined directly on ``cls`` (and not the
++            # ones inherited from its parents), otherwise they would be added
++            # multiple times as we walk up the MRO.
++            pytestmark = cls.__dict__.get("pytestmark")
++            if pytestmark is None:
++                continue
++            if not isinstance(pytestmark, list):
++                pytestmark = [pytestmark]
++            for mark in normalize_mark_list(pytestmark):
++                if mark not in seen:
++                    seen.append(mark)
++                    unpacked.append(mark)
++        return unpacked
++
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]

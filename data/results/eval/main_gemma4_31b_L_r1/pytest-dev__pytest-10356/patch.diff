@@ -1,0 +1,43 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..97706649b 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -357,12 +357,19 @@ class MarkDecorator:
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+     """Obtain the unpacked marks that are stored on an object."""
++    if inspect.isclass(obj):
++        marks = []
++        for cls in obj.__mro__:
++            mark_list = cls.__dict__.get("pytestmark", [])
++            if not isinstance(mark_list, list):
++                mark_list = [mark_list]
++            marks.extend(mark_list)
++        return normalize_mark_list(marks)
++    
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]
+     return normalize_mark_list(mark_list)
+-
+-
+ def normalize_mark_list(
+     mark_list: Iterable[Union[Mark, MarkDecorator]]
+ ) -> Iterable[Mark]:
+@@ -388,9 +395,13 @@ def store_mark(obj, mark: Mark) -> None:
+     assert isinstance(mark, Mark), mark
+     # Always reassign name to avoid updating pytestmark in a reference that
+     # was only borrowed.
+-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
+-
+-
++    if inspect.isclass(obj):
++        existing = obj.__dict__.get("pytestmark", [])
++        if not isinstance(existing, list):
++            existing = [existing]
++        obj.pytestmark = [*existing, mark]
++    else:
++        obj.pytestmark = [*get_unpacked_marks(obj), mark]
+ # Typing for builtin pytest marks. This is cheating; it gives builtin marks
+ # special privilege, and breaks modularity. But practicality beats purity...
+ if TYPE_CHECKING:

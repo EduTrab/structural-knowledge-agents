@@ -1,0 +1,89 @@
+{
+  "prompt": "You are given Python source files from a repository and a list of target functions.\nExtract the structure of each target function from the code below. Output ONLY a JSON list, one\nobject per target, in this exact schema:\n\n[{\"id\": \"<file>::<Qualified.name>\", \"params\": [\"...\"], \"calls\": [\"...\"], \"called_by\": [\"<file>::<Qualified.name>\"], \"writes\": [\"...\"]}]\n\nRules:\n- calls: names of the functions or methods it calls (for self.foo() write \"foo\", for mod.bar() write \"mod.bar\").\n- called_by: ids of functions IN THE GIVEN FILES that call it.\n- writes: variables and attributes it assigns (attributes of self as \"self.x\").\n- If the target list is empty, return one object per function or method defined in the files,\n  with only the \"id\" field filled and empty lists elsewhere.\n\nTarget functions:\nsphinx/ext/autodoc/mock.py::_MockObject.__getitem__\nsphinx/ext/autodoc/mock.py::_make_subclass\nsphinx/ext/autodoc/mock.py::_MockObject.__new__\n\nFiles:\n### sphinx/ext/autodoc/mock.py\n```python\n\"\"\"\n    sphinx.ext.autodoc.mock\n    ~~~~~~~~~~~~~~~~~~~~~~~\n\n    mock for autodoc\n\n    :copyright: Copyright 2007-2020 by the Sphinx team, see AUTHORS.\n    :license: BSD, see LICENSE for details.\n\"\"\"\n\nimport contextlib\nimport os\nimport sys\nfrom importlib.abc import Loader, MetaPathFinder\nfrom importlib.machinery import ModuleSpec\nfrom types import FunctionType, MethodType, ModuleType\nfrom typing import Any, Generator, Iterator, List, Sequence, Tuple, Union\n\nfrom sphinx.util import logging\n\nlogger = logging.getLogger(__name__)\n\n\nclass _MockObject:\n    \"\"\"Used by autodoc_mock_imports.\"\"\"\n\n    __display_name__ = '_MockObject'\n    __sphinx_mock__ = True\n\n    def __new__(cls, *args: Any, **kwargs: Any) -> Any:\n        if len(args) == 3 and isinstance(args[1], tuple):\n            superclass = args[1][-1].__class__\n            if superclass is cls:\n                # subclassing MockObject\n                return _make_subclass(args[0], superclass.__display_name__,\n                                      superclass=superclass, attributes=args[2])\n\n        return super().__new__(cls)\n\n    def __init__(self, *args: Any, **kwargs: Any) -> None:\n        self.__qualname__ = ''\n\n    def __len__(self) -> int:\n        return 0\n\n    def __contains__(self, key: str) -> bool:\n        return False\n\n    def __iter__(self) -> Iterator:\n        return iter([])\n\n    def __mro_entries__(self, bases: Tuple) -> Tuple:\n        return (self.__class__,)\n\n    def __getitem__(self, key: str) -> \"_MockObject\":\n        return _make_subclass(key, self.__display_name__, self.__class__)()\n\n    def __getattr__(self, key: str) -> \"_MockObject\":\n        return _make_subclass(key, self.__display_name__, self.__class__)()\n\n    def __call__(self, *args: Any, **kwargs: Any) -> Any:\n        if args and type(args[0]) in [type, FunctionType, MethodType]:\n            # Appears to be a decorator, pass through unchanged\n            return args[0]\n        return self\n\n    def __repr__(self) -> str:\n        return self.__display_name__\n\n\ndef _make_subclass(name: str, module: str, superclass: Any = _MockObject,\n                   attributes: Any = None) -> Any:\n    attrs = {'__module__': module, '__display_name__': module + '.' + name}\n    attrs.update(attributes or {})\n\n    return type(name, (superclass,), attrs)\n\n\nclass _MockModule(ModuleType):\n    \"\"\"Used by autodoc_mock_imports.\"\"\"\n    __file__ = os.devnull\n    __sphinx_mock__ = True\n\n    def __init__(self, name: str) -> None:\n        super().__init__(name)\n        self.__all__ = []  # type: List[str]\n        self.__path__ = []  # type: List[str]\n\n    def __getattr__(self, name: str) -> _MockObject:\n        return _make_subclass(name, self.__name__)()\n\n    def __repr__(self) -> str:\n        return self.__name__\n\n\nclass MockLoader(Loader):\n    \"\"\"A loader for mocking.\"\"\"\n    def __init__(self, finder: \"MockFinder\") -> None:\n        super().__init__()\n        self.finder = finder\n\n    def create_module(self, spec: ModuleSpec) -> ModuleType:\n        logger.debug('[autodoc] adding a mock module as %s!', spec.name)\n        self.finder.mocked_modules.append(spec.name)\n        return _MockModule(spec.name)\n\n    def exec_module(self, module: ModuleType) -> None:\n        pass  # nothing to do\n\n\nclass MockFinder(MetaPathFinder):\n    \"\"\"A finder for mocking.\"\"\"\n\n    def __init__(self, modnames: List[str]) -> None:\n        super().__init__()\n        self.modnames = modnames\n        self.loader = MockLoader(self)\n        self.mocked_modules = []  # type: List[str]\n\n    def find_spec(self, fullname: str, path: Sequence[Union[bytes, str]],\n                  target: ModuleType = None) -> ModuleSpec:\n        for modname in self.modnames:\n            # check if fullname is (or is a descendant of) one of our targets\n            if modname == fullname or fullname.startswith(modname + '.'):\n                return ModuleSpec(fullname, self.loader)\n\n        return None\n\n    def invalidate_caches(self) -> None:\n        \"\"\"Invalidate mocked modules on sys.modules.\"\"\"\n        for modname in self.mocked_modules:\n            sys.modules.pop(modname, None)\n\n\n@contextlib.contextmanager\ndef mock(modnames: List[str]) -> Generator[None, None, None]:\n    \"\"\"Insert mock modules during context::\n\n        with mock(['target.module.name']):\n            # mock modules are enabled here\n            ...\n    \"\"\"\n    try:\n        finder = MockFinder(modnames)\n        sys.meta_path.insert(0, finder)\n        yield\n    finally:\n        sys.meta_path.remove(finder)\n        finder.invalidate_caches()\n\n```\n",
+  "targets": [
+    "sphinx/ext/autodoc/mock.py::_MockObject.__getitem__",
+    "sphinx/ext/autodoc/mock.py::_make_subclass",
+    "sphinx/ext/autodoc/mock.py::_MockObject.__new__"
+  ],
+  "attempts": [
+    {
+      "response": "\n\n[\n  {\n    \"id\": \"sphinx/ext/autodoc/mock.py::_MockObject.__getitem__\",\n    \"params\": [\"self\", \"key\"],\n    \"calls\": [\"_make_subclass\"],\n    \"called_by\": [],\n    \"writes\": []\n  },\n  {\n    \"id\": \"sphinx/ext/autodoc/mock.py::_make_subclass\",\n    \"params\": [\"name\", \"module\", \"superclass\", \"attributes\"],\n    \"calls\": [\"type\", \"attrs.update\"],\n    \"called_by\": [\n      \"sphinx/ext/autodoc/mock.py::_MockObject.__new__\",\n      \"sphinx/ext/autodoc/mock.py::_MockObject.__getitem__\",\n      \"sphinx/ext/autodoc/mock.py::_MockObject.__getattr__\",\n      \"sphinx/ext/autodoc/mock.py::_MockModule.__getattr__\"\n    ],\n    \"writes\": [\"attrs\"]\n  },\n  {\n    \"id\": \"sphinx/ext/autodoc/mock.py::_MockObject.__new__\",\n    \"params\": [\"cls\", \"args\", \"kwargs\"],\n    \"calls\": [\"len\", \"isinstance\", \"_make_subclass\", \"super\"],\n    \"called_by\": [],\n    \"writes\": [\"superclass\"]\n  }\n]",
+      "reasoning_content": "Let me analyze each target function:\n\n1. `sphinx/ext/autodoc/mock.py::_MockObject.__getitem__`\n   - params: [\"self\", \"key\"]\n   - calls: `_make_subclass` (called as `_make_subclass(key, self.__display_name__, self.__class__)`)\n   - called_by: Looking through the file, I don't see any function in the given file that calls `__getitem__` directly. Let me check... No, there's no explicit call to `__getitem__` in the file.\n   - writes: none (just returns a value)\n\n2. `sphinx/ext/autodoc/mock.py::_make_subclass`\n   - params: [\"name\", \"module\", \"superclass\", \"attributes\"]\n   - calls: `type` (built-in, used to create a class), `update` (attrs.update)\n   - called_by: `_MockObject.__new__` calls it, `_MockObject.__getitem__` calls it, `_MockObject.__getattr__` calls it, `_MockModule.__getattr__` calls it\n   - writes: `attrs`\n\n3. `sphinx/ext/autodoc/mock.py::_MockObject.__new__`\n   - params: [\"cls\", \"args\", \"kwargs\"]\n   - calls: `len`, `isinstance`, `_make_subclass`, `super`\n   - called_by: I don't see any function in the file that explicitly calls `__new__`. It's called implicitly by Python.\n   - writes: none (just returns a value)\n\nWait, let me reconsider \"calls\":\n- For `_MockObject.__getitem__`: calls `_make_subclass`\n- For `_make_subclass`: calls `type` (the built-in type constructor), and `attrs.update` - should I write \"attrs.update\" or just \"update\"? The rule says \"for mod.bar() write 'mod.bar'\". So for `attrs.update(...)` I should write \"attrs.update\". And for `type(name, (superclass,), attrs)` I should write \"type\".\n- For `_MockObject.__new__`: calls `len`, `isinstance`, `_make_subclass`, `super`\n\nLet me reconsider \"called_by\":\n- `_MockObject.__getitem__`: Is it called anywhere in the file? No explicit call. Empty list.\n- `_make_subclass`: Called by `_MockObject.__new__` (id: `sphinx/ext/autodoc/mock.py::_MockObject.__new__`), `_MockObject.__getitem__` (id: `sphinx/ext/autodoc/mock.py::_MockObject.__getitem__`), `_MockObject.__getattr__` (id: `sphinx/ext/autodoc/mock.py::_MockObject.__getattr__`), `_MockModule.__getattr__` (id: `sphinx/ext/autodoc/mock.py::_MockModule.__getattr__`)\n- `_MockObject.__new__`: Is it called anywhere? No explicit call in the file. Empty list.\n\nFor \"writes\":\n- `_MockObject.__getitem__`: No assignments. Empty list.\n- `_make_subclass`: `attrs` is assigned. So writes: [\"attrs\"]\n- `_MockObject.__new__`: No assignments (just returns). Empty list.\n\nWait, for `_MockObject.__new__`, the `superclass` variable is assigned: `superclass = args[1][-1].__class__`. So writes: [\"superclass\"].\n\nLet me double-check all:\n\n1. `_MockObject.__getitem__(self, key)`:\n   - params: [\"self\", \"key\"]\n   - calls: [\"_make_subclass\"]\n   - called_by: []\n   - writes: []\n\n2. `_make_subclass(name, module, superclass, attributes)`:\n   - params: [\"name\", \"module\", \"superclass\", \"attributes\"]\n   - calls: [\"type\", \"attrs.update\"]\n   - called_by: [\"sphinx/ext/autodoc/mock.py::_MockObject.__new__\", \"sphinx/ext/autodoc/mock.py::_MockObject.__getitem__\", \"sphinx/ext/autodoc/mock.py::_MockObject.__getattr__\", \"sphinx/ext/autodoc/mock.py::_MockModule.__getattr__\"]\n   - writes: [\"attrs\"]\n\n3. `_MockObject.__new__(cls, *args, **kwargs)`:\n   - params: [\"cls\", \"args\", \"kwargs\"]\n   - calls: [\"len\", \"isinstance\", \"_make_subclass\", \"super\"]\n   - called_by: []\n   - writes: [\"superclass\"]\n",
+      "usage": {
+        "completion_tokens": 1298,
+        "prompt_tokens": 1458,
+        "total_tokens": 2756,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": null,
+          "reasoning_tokens": 1001,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "image_tokens": null,
+          "video_tokens": null
+        },
+        "prompt_tokens_details": null
+      }
+    }
+  ],
+  "response": "\n\n[\n  {\n    \"id\": \"sphinx/ext/autodoc/mock.py::_MockObject.__getitem__\",\n    \"params\": [\"self\", \"key\"],\n    \"calls\": [\"_make_subclass\"],\n    \"called_by\": [],\n    \"writes\": []\n  },\n  {\n    \"id\": \"sphinx/ext/autodoc/mock.py::_make_subclass\",\n    \"params\": [\"name\", \"module\", \"superclass\", \"attributes\"],\n    \"calls\": [\"type\", \"attrs.update\"],\n    \"called_by\": [\n      \"sphinx/ext/autodoc/mock.py::_MockObject.__new__\",\n      \"sphinx/ext/autodoc/mock.py::_MockObject.__getitem__\",\n      \"sphinx/ext/autodoc/mock.py::_MockObject.__getattr__\",\n      \"sphinx/ext/autodoc/mock.py::_MockModule.__getattr__\"\n    ],\n    \"writes\": [\"attrs\"]\n  },\n  {\n    \"id\": \"sphinx/ext/autodoc/mock.py::_MockObject.__new__\",\n    \"params\": [\"cls\", \"args\", \"kwargs\"],\n    \"calls\": [\"len\", \"isinstance\", \"_make_subclass\", \"super\"],\n    \"called_by\": [],\n    \"writes\": [\"superclass\"]\n  }\n]",
+  "reasoning_content": "Let me analyze each target function:\n\n1. `sphinx/ext/autodoc/mock.py::_MockObject.__getitem__`\n   - params: [\"self\", \"key\"]\n   - calls: `_make_subclass` (called as `_make_subclass(key, self.__display_name__, self.__class__)`)\n   - called_by: Looking through the file, I don't see any function in the given file that calls `__getitem__` directly. Let me check... No, there's no explicit call to `__getitem__` in the file.\n   - writes: none (just returns a value)\n\n2. `sphinx/ext/autodoc/mock.py::_make_subclass`\n   - params: [\"name\", \"module\", \"superclass\", \"attributes\"]\n   - calls: `type` (built-in, used to create a class), `update` (attrs.update)\n   - called_by: `_MockObject.__new__` calls it, `_MockObject.__getitem__` calls it, `_MockObject.__getattr__` calls it, `_MockModule.__getattr__` calls it\n   - writes: `attrs`\n\n3. `sphinx/ext/autodoc/mock.py::_MockObject.__new__`\n   - params: [\"cls\", \"args\", \"kwargs\"]\n   - calls: `len`, `isinstance`, `_make_subclass`, `super`\n   - called_by: I don't see any function in the file that explicitly calls `__new__`. It's called implicitly by Python.\n   - writes: none (just returns a value)\n\nWait, let me reconsider \"calls\":\n- For `_MockObject.__getitem__`: calls `_make_subclass`\n- For `_make_subclass`: calls `type` (the built-in type constructor), and `attrs.update` - should I write \"attrs.update\" or just \"update\"? The rule says \"for mod.bar() write 'mod.bar'\". So for `attrs.update(...)` I should write \"attrs.update\". And for `type(name, (superclass,), attrs)` I should write \"type\".\n- For `_MockObject.__new__`: calls `len`, `isinstance`, `_make_subclass`, `super`\n\nLet me reconsider \"called_by\":\n- `_MockObject.__getitem__`: Is it called anywhere in the file? No explicit call. Empty list.\n- `_make_subclass`: Called by `_MockObject.__new__` (id: `sphinx/ext/autodoc/mock.py::_MockObject.__new__`), `_MockObject.__getitem__` (id: `sphinx/ext/autodoc/mock.py::_MockObject.__getitem__`), `_MockObject.__getattr__` (id: `sphinx/ext/autodoc/mock.py::_MockObject.__getattr__`), `_MockModule.__getattr__` (id: `sphinx/ext/autodoc/mock.py::_MockModule.__getattr__`)\n- `_MockObject.__new__`: Is it called anywhere? No explicit call in the file. Empty list.\n\nFor \"writes\":\n- `_MockObject.__getitem__`: No assignments. Empty list.\n- `_make_subclass`: `attrs` is assigned. So writes: [\"attrs\"]\n- `_MockObject.__new__`: No assignments (just returns). Empty list.\n\nWait, for `_MockObject.__new__`, the `superclass` variable is assigned: `superclass = args[1][-1].__class__`. So writes: [\"superclass\"].\n\nLet me double-check all:\n\n1. `_MockObject.__getitem__(self, key)`:\n   - params: [\"self\", \"key\"]\n   - calls: [\"_make_subclass\"]\n   - called_by: []\n   - writes: []\n\n2. `_make_subclass(name, module, superclass, attributes)`:\n   - params: [\"name\", \"module\", \"superclass\", \"attributes\"]\n   - calls: [\"type\", \"attrs.update\"]\n   - called_by: [\"sphinx/ext/autodoc/mock.py::_MockObject.__new__\", \"sphinx/ext/autodoc/mock.py::_MockObject.__getitem__\", \"sphinx/ext/autodoc/mock.py::_MockObject.__getattr__\", \"sphinx/ext/autodoc/mock.py::_MockModule.__getattr__\"]\n   - writes: [\"attrs\"]\n\n3. `_MockObject.__new__(cls, *args, **kwargs)`:\n   - params: [\"cls\", \"args\", \"kwargs\"]\n   - calls: [\"len\", \"isinstance\", \"_make_subclass\", \"super\"]\n   - called_by: []\n   - writes: [\"superclass\"]\n",
+  "usage": {
+    "completion_tokens": 1298,
+    "prompt_tokens": 1458
+  },
+  "parsed": [
+    {
+      "id": "sphinx/ext/autodoc/mock.py::_MockObject.__getitem__",
+      "params": [
+        "self",
+        "key"
+      ],
+      "calls": [
+        "_make_subclass"
+      ],
+      "called_by": [],
+      "writes": []
+    },
+    {
+      "id": "sphinx/ext/autodoc/mock.py::_make_subclass",
+      "params": [
+        "name",
+        "module",
+        "superclass",
+        "attributes"
+      ],
+      "calls": [
+        "type",
+        "attrs.update"
+      ],
+      "called_by": [
+        "sphinx/ext/autodoc/mock.py::_MockObject.__new__",
+        "sphinx/ext/autodoc/mock.py::_MockObject.__getitem__",
+        "sphinx/ext/autodoc/mock.py::_MockObject.__getattr__",
+        "sphinx/ext/autodoc/mock.py::_MockModule.__getattr__"
+      ],
+      "writes": [
+        "attrs"
+      ]
+    },
+    {
+      "id": "sphinx/ext/autodoc/mock.py::_MockObject.__new__",
+      "params": [
+        "cls",
+        "args",
+        "kwargs"
+      ],
+      "calls": [
+        "len",
+        "isinstance",
+        "_make_subclass",
+        "super"
+      ],
+      "called_by": [],
+      "writes": [
+        "superclass"
+      ]
+    }
+  ]
+}

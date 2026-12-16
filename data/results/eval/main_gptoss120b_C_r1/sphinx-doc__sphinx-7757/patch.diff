@@ -1,0 +1,35 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..06dc2f427 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,11 +520,28 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # ``posonlyargs`` were introduced in Python 3.8 (PEP 570). The original
++    # implementation only added the name and annotation for those arguments but
++    # ignored default values. When a function with a positionalu2011only parameter
++    # that has a default is documented (e.g. ``.. py:function:: foo(a, b=0, /, c=1)``),
++    # Sphinx omitted the default for ``b``. ``args.defaults`` contains defaults
++    # for *all* positional arguments (positionalu2011only followed by normal
++    # positional). We map those defaults back to the appropriate ``posonlyargs``.
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        posonly = args.posonlyargs  # type: ignore[attr-defined]
++        regular = args.args
++        total_pos = len(posonly) + len(regular)
++        defaults = list(args.defaults)
++        default_start = total_pos - len(defaults)
++        for i, arg in enumerate(posonly):
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
++            if i >= default_start:
++                default_index = i - default_start
++                default = ast_unparse(defaults[default_index])
++            else:
++                default = Parameter.empty
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=default, annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+         if len(args.args) - i <= len(args.defaults):

@@ -1,0 +1,78 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..037b67dc3 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -244,30 +244,63 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+-        world_arrays_new = []
++        
++        # To handle broadcasting, we get the common shape of all input world arrays
++        broadcasted_world = np.broadcast_arrays(*world_arrays)
++        shape = broadcasted_world[0].shape
++        
++        world_n_dim = self._wcs.world_n_dim
++        world_keep = self._world_keep
++        
++        # Initial guess for world values (kept dims from input, sliced dims as 0.0)
++        world_arrays_new = [np.zeros(shape) for _ in range(world_n_dim)]
+         iworld_curr = -1
+-        for iworld in range(self._wcs.world_n_dim):
+-            if iworld in self._world_keep:
++        for iworld in range(world_n_dim):
++            if iworld in world_keep:
+                 iworld_curr += 1
+-                world_arrays_new.append(world_arrays[iworld_curr])
+-            else:
+-                world_arrays_new.append(1.)
+-
+-        world_arrays_new = np.broadcast_arrays(*world_arrays_new)
++                world_arrays_new[iworld] = broadcasted_world[iworld_curr]
++                
++        # Iterative refinement to handle coupling between kept and sliced dimensions
++        for _ in range(2):
++            pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++            
++            # Replace sliced pixel values with their target slice values
++            pixel_arrays_target = list(pixel_arrays)
++            for ipixel in range(self._wcs.pixel_n_dim):
++                slc = self._slices_pixel[ipixel]
++                if isinstance(slc, (int, np.integer)):
++                    pixel_arrays_target[ipixel] = np.full(shape, slc)
++                elif isinstance(slc, slice) and slc.start is not None:
++                    pixel_arrays_target[ipixel] = np.full(shape, slc.start)
++                    
++            # Convert target pixels back to world values to refine the guess for sliced dims
++            world_arrays_new_all = self._wcs.pixel_to_world_values(*pixel_arrays_target)
++            
++            # Handle potential scalar output from pixel_to_world_values
++            if isinstance(world_arrays_new_all, np.ndarray) and not world_arrays_new_all.shape:
++                world_arrays_new_all = [world_arrays_new_all]
++            elif not isinstance(world_arrays_new_all, (list, tuple)):
++                world_arrays_new_all = [world_arrays_new_all]
++                
++            for iworld in range(world_n_dim):
++                if iworld not in world_keep:
++                    world_arrays_new[iworld] = world_arrays_new_all[iworld]
++                    
++        # Final computation of pixels using the refined world values
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+ 
++        # Adjust pixels by the slice offsets
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+                 pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
+ 
+-        # Detect the case of a length 0 array
+         if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
+             return pixel_arrays
++        
+         pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
+         if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+             pixel = pixel[0]
+         return pixel
+-
+     @property
+     def world_axis_object_components(self):
+         return [self._wcs.world_axis_object_components[idx] for idx in self._world_keep]

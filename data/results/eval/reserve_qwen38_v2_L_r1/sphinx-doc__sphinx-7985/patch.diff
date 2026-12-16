@@ -1,0 +1,64 @@
+diff --git a/sphinx/builders/linkcheck.py b/sphinx/builders/linkcheck.py
+index dd5317087..f6d44bb57 100644
+--- a/sphinx/builders/linkcheck.py
++++ b/sphinx/builders/linkcheck.py
+@@ -41,6 +41,10 @@ DEFAULT_REQUEST_HEADERS = {
+ }
+ 
+ 
++#: A URI scheme, e.g. the ``https`` part of ``https://example.com``.
++SCHEME_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
++
++
+ class AnchorCheckParser(HTMLParser):
+     """Specialized HTML parser that looks for a specific anchor."""
+ 
+@@ -213,7 +217,7 @@ class CheckExternalLinksBuilder(Builder):
+             if len(uri) == 0 or uri.startswith(('#', 'mailto:', 'ftp:')):
+                 return 'unchecked', '', 0
+             elif not uri.startswith(('http:', 'https:')):
+-                return 'local', '', 0
++                return self.check_local(docname, uri)
+             elif uri in self.good:
+                 return 'working', 'old', 0
+             elif uri in self.broken:
+@@ -246,6 +250,39 @@ class CheckExternalLinksBuilder(Builder):
+             status, info, code = check()
+             self.rqueue.put((uri, docname, lineno, status, info, code))
+ 
++    def check_local(self, docname: str, uri: str) -> Tuple[str, str, int]:
++        """Check that the target of a local (relative) link exists.
++
++        This verifies that local links -- links without a network URI scheme --
++        point to an existing file or an existing document of the project.
++        """
++        if len(uri) == 0:
++            return 'unchecked', '', 0
++        # other URI schemes (or protocol-relative URLs) cannot be checked here
++        if SCHEME_RE.match(uri) or uri.startswith('//'):
++            return 'local', '', 0
++
++        # strip off the anchor, if any
++        url = uri.split('#', 1)[0]
++
++        # resolve the target relative to the source file of the document
++        docfile = self.env.doc2path(docname)
++        target = path.normpath(path.join(path.dirname(docfile), url))
++        if path.isfile(target):
++            return 'working', '', 0
++
++        # check whether the target refers to an existing document
++        docdirname = path.dirname(docname)
++        candidates = {url}
++        if '.' in url:
++            candidates.add(url.rsplit('.', 1)[0])
++        for candidate in candidates:
++            candidate_docname = path.normpath(path.join(docdirname, candidate))
++            if candidate_docname in self.env.all_docs:
++                return 'working', '', 0
++
++        return 'broken', 'not found', 0
++
+     def process_result(self, result: Tuple[str, str, int, str, str, int]) -> None:
+         uri, docname, lineno, status, info, code = result
+ 

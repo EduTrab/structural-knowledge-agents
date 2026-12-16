@@ -1,0 +1,80 @@
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -245,13 +245,25 @@
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
++        
++        # Get default world values for all dimensions.
++        # We use 0 for the kept pixel dimensions.
++        dummy_pixels = [np.zeros(1) for _ in range(self.pixel_n_dim)]
++        default_world_values = self._pixel_to_world_values_all(*dummy_pixels)
++        
+         iworld_curr = -1
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                # Use the default world value for the dropped dimension.
++                # This is the value corresponding to the pixel slice.
++                if self._wcs.world_n_dim == 1:
++                    val = default_world_values[0]
++                else:
++                    val = default_world_values[iworld][0]
++                world_arrays_new.append(val)
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+_arrays_new.append(val)
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+world_arrays_new))
+@@ -267,6 +279,45 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
+             pixel = pixel[0]
+         return pixel
++        
++        # Get default world values for all dimensions.
++        # We use 0 for the kept pixel dimensions.
++        dummy_pixels = [np.zeros(1) for _ in range(self.pixel_n_dim)]
++        default_world_values = self._pixel_to_world_values_all(*dummy_pixels)
++        
++        world_arrays_new = []
++        iworld_curr = -1
++        for iworld in range(self._wcs.world_n_dim):
++            if iworld in self._world_keep:
++                iworld_curr += 1
++                world_arrays_new.append(world_arrays[iworld_curr])
++            else:
++                # Use the default world value for the dropped dimension.
++                # This is the value corresponding to the pixel slice.
++                if self._wcs.world_n_dim == 1:
++                    val = default_world_values[0]
++                else:
++                    val = default_world_values[iworld][0]
++                world_arrays_new.append(val)
++
++        world_arrays_new = np.broadcast_arrays(*world_arrays_new)
++        pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++
++        for ipixel in range(self._wcs.pixel_n_dim):
++            if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
++                pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
++
++        # Detect the case of a length 0 array
++        if isinstance(pixel_arrays, np.ndarray) and not pixel_arrays.shape:
++            return pixel_arrays
++        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
++        if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
++            pixel = pixel[0]
++        return pixel_arrays
++        pixel = tuple(pixel_arrays[ip] for ip in self._pixel_keep)
++        if self.pixel_n_dim == 1 and self._wcs.pixel_n_dim > 1:
++            pixel = pixel[0]
++        return pixel
+ 
+     @property
+     def world_axis_object_components(self):

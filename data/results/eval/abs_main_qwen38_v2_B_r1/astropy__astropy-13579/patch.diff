@@ -1,0 +1,45 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..99c076dac 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -242,16 +242,39 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+         return world_arrays
+ 
++    @lazyproperty
++    def _world_drop_values(self):
++        """
++        The world values of the dropped world dimensions.
++
++        These are computed at the pixel location corresponding to the slice,
++        with all kept pixel dimensions set to zero. Using these values (rather
++        than an arbitrary placeholder) ensures that ``world_to_pixel`` gives
++        the same result as the full, unsliced WCS when the dimensions are
++        coupled (e.g. via a non-trivial PC matrix).
++        """
++        pixel_arrays = []
++        for ipix in range(self._wcs.pixel_n_dim):
++            if isinstance(self._slices_pixel[ipix], numbers.Integral):
++                pixel_arrays.append(self._slices_pixel[ipix])
++            else:
++                pixel_arrays.append(0)
++        world_values = self._wcs.pixel_to_world_values(*pixel_arrays)
++        return [world_values[i] for i in range(self._wcs.world_n_dim)
++                if i not in self._world_keep]
++
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++        idropped = 0
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(self._world_drop_values[idropped])
++                idropped += 1
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

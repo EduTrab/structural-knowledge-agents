@@ -1,0 +1,65 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..0504c5b75 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,21 +520,26 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    pos_args = []
+     if hasattr(args, "posonlyargs"):
+         for arg in args.posonlyargs:  # type: ignore
+-            annotation = ast_unparse(arg.annotation) or Parameter.empty
+-            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++            pos_args.append((arg, Parameter.POSITIONAL_ONLY))
+ 
+-    for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++    for arg in args.args:
++        pos_args.append((arg, Parameter.POSITIONAL_OR_KEYWORD))
++
++    num_pos_args = len(pos_args)
++    num_defaults = len(args.defaults)
++    threshold = num_pos_args - num_defaults
++
++    for i, (arg, kind) in enumerate(pos_args):
++        if i >= threshold:
++            default = ast_unparse(args.defaults[i - threshold])
+         else:
+             default = Parameter.empty
+ 
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+-        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
++        params.append(Parameter(arg.arg, kind, default=default, annotation=annotation))
+ 
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
+@@ -557,6 +562,7 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     return inspect.Signature(params, return_annotation=return_annotation)
+ 
+ 
++
+ class Signature:
+     """The Signature object represents the call signature of a callable object and
+     its return annotation.
+@@ -715,7 +721,7 @@ def getdoc(obj: Any, attrgetter: Callable = safe_getattr,
+     * inherited docstring
+     * inherited decorated methods
+     """
+-    doc = attrgetter(obj, '__doc__', None)
++    doc = attrgetter(obj, "__doc__", None)
+     if ispartial(obj) and doc == obj.__class__.__doc__:
+         return getdoc(obj.func)
+     elif doc is None and allow_inherited:
+@@ -724,7 +730,7 @@ def getdoc(obj: Any, attrgetter: Callable = safe_getattr,
+         if doc is None and cls:
+             # inspect.getdoc() does not support some kind of inherited and decorated methods.
+             # This tries to obtain the docstring from super classes.
+-            for basecls in getattr(cls, '__mro__', []):
++            for basecls in getattr(cls, "__mro__", []):
+                 meth = safe_getattr(basecls, name, None)
+                 if meth is not None:
+                     doc = inspect.getdoc(meth)

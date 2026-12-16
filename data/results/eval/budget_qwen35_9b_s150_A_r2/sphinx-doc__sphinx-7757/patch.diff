@@ -1,0 +1,58 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..8fc087d42 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -521,16 +521,47 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     params = []
+ 
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        num_posonly = len(args.posonlyargs)
++        num_args = len(args.args)
++        num_defaults = len(args.defaults)
++        
++        # Calculate which defaults belong to posonlyargs
++        # The last num_defaults parameters get defaults
++        # The last num_args parameters are args
++        # The first (num_defaults - num_args) parameters are posonlyargs
++        num_posonly_defaults = max(0, num_defaults - num_args)
++        
++        for i, arg in enumerate(args.posonlyargs):
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
++            # Defaults for posonlyargs are the first num_posonly_defaults defaults
++            # They are assigned in reverse order (last posonlyarg gets first default)
++            if i < num_posonly - num_posonly_defaults:
++                default = Parameter.empty
++            else:
++                default = ast_unparse(args.defaults[num_defaults - num_posonly_defaults + i - num_posonly])
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
+-
++                                    annotation=annotation, default=default))
++
++    # Defaults are for the last num_defaults parameters
++    # The last num_args parameters are args
++    # So the last min(num_defaults, num_args) args get defaults
++    num_args_defaults = min(num_defaults, num_args)
++    num_posonly_defaults = max(0, num_defaults - num_args)
++    
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
+-        else:
++        if i < num_args - num_args_defaults:
++            # This arg doesn't get a default
+             default = Parameter.empty
++        else:
++            # This arg gets a default
++            # The defaults for args are the last num_args_defaults defaults
++            # When num_defaults >= num_args, defaults are at indices [0, num_args_defaults-1]
++            # When num_defaults < num_args, defaults are at indices [-num_defaults, -1]
++            if num_defaults >= num_args:
++                default_index = num_defaults - num_args_defaults + i
++            else:
++                default_index = num_defaults - (num_args - i)
++            default = ast_unparse(args.defaults[default_index])
+ 
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+         params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,

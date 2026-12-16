@@ -1,0 +1,174 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..bbd2a7f78 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -246,12 +246,24 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++        # Find world values for the fixed pixels
++        fixed_pixels = []
++        for ipix in range(self._wcs.pixel_n_dim):
++            if isinstance(self._slices_pixel[ipix], numbers.Integral):
++                fixed_pixels.append(self._slices_pixel[ipix])
++            else:
++                fixed_pixels.append(0)
++        
++        fixed_world_values = self._wcs.pixel_to_world_values(*fixed_pixels)
++        if not isinstance(fixed_world_values, tuple):
++            fixed_world_values = (fixed_world_values,)
++        
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(fixed_world_values[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+SWrapper):
+         """
+         Information describing the dropped world dimensions.
+         """
+-        world_coords = self._pixel_to_world_values_all(*[0]*len(self._pixel_keep))
+-        dropped_info = defaultdict(list)
+-
+-        for i in range(self._wcs.world_n_dim):
+-
+-            if i in self._world_keep:
+-                continue
+-
+-            if "world_axis_object_classes" not in dropped_info:
+-                dropped_info["world_axis_object_classes"] = dict()
+-
+-            wao_classes = self._wcs.world_axis_object_classes
+-            wao_components = self._wcs.world_axis_object_components
+-
+-            dropped_info["value"].append(world_coords[i])
+-            dropped_info["world_axis_names"].append(self._wcs.world_axis_names[i])
+-            dropped_info["world_axis_physical_types"].append(self._wcs.world_axis_physical_types[i])
+-            dropped_info["world_axis_units"].append(self._wcs.world_axis_units[i])
+-            dropped_info["world_axis_object_components"].append(wao_components[i])
+-            dropped_info["world_axis_object_classes"].update(dict(
+-                filter(
+-                    lambda x: x[0] == wao_components[i][0], wao_classes.items()
+-                )
+-            ))
+-            dropped_info["serialized_classes"] = self.serialized_classes
+-        return dict(dropped_info)
++        return [i for i in range(self._wcs.world_n_dim) if i not in self._world_keep]
+ 
+     @property
+     def pixel_n_dim(self):
+@@ -194,20 +166,55 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         return len(self._world_keep)
+ 
+     @property
+-    def world_axis_physical_types(self):
+-        return [self._wcs.world_axis_physical_types[i] for i in self._world_keep]
++    def pixel_axis_names(self):
++        return [self._wcs.pixel_axis_names[i] for i in self._pixel_keep]
++
++    @property
++    def world_axis_names(self):
++        return [self._wcs.world_axis_names[i] for i in self._world_keep]
+ 
+     @property
+     def world_axis_units(self):
++        if self._wcs.world_axis_units is None:
++            return None
+         return [self._wcs.world_axis_units[i] for i in self._world_keep]
+ 
+     @property
+-    def pixel_axis_names(self):
+-        return [self._wcs.pixel_axis_names[i] for i in self._pixel_keep]
++    def world_axis_object_components(self):
++        return [self._wcs.world_axis_object_components[idx] for idx in self._world_keep]
+ 
+     @property
+-    def world_axis_names(self):
+-        return [self._wcs.world_axis_names[i] for i in self._world_keep]
++    def world_axis_object_classes(self):
++        keys_keep = [item[0] for item in self.world_axis_object_components]
++        return dict([item for item in self._wcs.world_axis_object_classes.items() if item[0] in keys_keep])
++
++    @property
++    def array_shape(self):
++        if self._wcs.array_shape:
++            return np.broadcast_to(0, self._wcs.array_shape)[tuple(self._slices_array)].shape
++
++    @property
++    def pixel_shape(self):
++        if self.array_shape:
++            return tuple(self.array_shape[::-1])
++
++    @property
++    def pixel_bounds(self):
++        if self._wcs.pixel_bounds is None:
++            return
++        bounds = []
++        for idx in self._pixel_keep:
++            if self._slices_pixel[idx].start is None:
++                bounds.append(self._wcs.pixel_bounds[idx])
++            else:
++                imin, imax = self._wcs.pixel_bounds[idx]
++                start = self._slices_pixel[idx].start
++                bounds.append((imin - start, imax - start))
++        return tuple(bounds)
++
++    @property
++    def axis_correlation_matrix(self):
++        return self._wcs.axis_correlation_matrix[self._world_keep][:, self._pixel_keep]
+ 
+     def _pixel_to_world_values_all(self, *pixel_arrays):
+         pixel_arrays = tuple(map(np.asanyarray, pixel_arrays))
+@@ -246,12 +253,26 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++
++        # Find world values for the fixed pixels
++        fixed_pixels = []
++        for ipix in range(self._wcs.pixel_n_dim):
++            if isinstance(self._slices_pixel[ipix], numbers.Integral):
++                fixed_pixels.append(self._slices_pixel[ipix])
++            else:
++                fixed_pixels.append(0)
++
++        fixed_world_values = self._wcs.pixel_to_world_values(*fixed_pixels)
++        if not isinstance(fixed_world_values, tuple):
++            fixed_world_values = (fixed_world_values,)
++
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                # Use the world value corresponding to the fixed pixel
++                world_arrays_new.append(fixed_world_values[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+@@ -268,19 +289,6 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+             pixel = pixel[0]
+         return pixel
+ 
+-    @property
+-    def world_axis_object_components(self):
+-        return [self._wcs.world_axis_object_components[idx] for idx in self._world_keep]
+-
+-    @property
+-    def world_axis_object_classes(self):
+-        keys_keep = [item[0] for item in self.world_axis_object_components]
+-        return dict([item for item in self._wcs.world_axis_object_classes.items() if item[0] in keys_keep])
+-
+-    @property
+-    def array_shape(self):
+-        if self._wcs.array_shape:
+-            return np.broadcast_to(0, self._wcs.array_shape)[tuple(self._slices_array)].shape
+ 
+     @property
+     def pixel_shape(self):

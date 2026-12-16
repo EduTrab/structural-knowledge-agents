@@ -1,0 +1,38 @@
+diff --git a/astropy/units/format/cds.py b/astropy/units/format/cds.py
+index 307e987ed..d435ab295 100644
+--- a/astropy/units/format/cds.py
++++ b/astropy/units/format/cds.py
+@@ -182,13 +182,22 @@ class CDS(Base):
+         def p_division_of_units(p):
+             """
+             division_of_units : DIVISION unit_expression
+-                              | unit_expression DIVISION combined_units
++                              | combined_units DIVISION unit_expression
+             """
++            # The original implementation interpreted a chain of divisions
++            # (e.g. ``J/m/s/kpc2``) as ``J / (m / s / kpc2)`` which caused the
++            # units after the first division to appear in the numerator.  The
++            # CDS standard, however, defines division as *left‑associative*
++            # ( ``(((J / m) / s) / kpc2)`` ).  By changing the grammar rule to
++            # ``combined_units DIVISION unit_expression`` we ensure that each
++            # subsequent division operates on the result of the previous one,
++            # preserving the correct order of units.
+             if len(p) == 3:
++                # Leading division like "/m" – treat as a reciprocal.
+                 p[0] = p[2] ** -1
+             else:
++                # Left‑associative chaining of divisions.
+                 p[0] = p[1] / p[3]
+-
+         def p_unit_expression(p):
+             """
+             unit_expression : unit_with_power
+@@ -260,7 +269,7 @@ class CDS(Base):
+         def p_error(p):
+             raise ValueError()
+ 
+-        return parsing.yacc(tabmodule="cds_parsetab", package="astropy/units")
++        return parsing.yacc(tabmodule="cds_parsetab_generated", package="astropy/units")
+ 
+     @classmethod
+     def _get_unit(cls, t):

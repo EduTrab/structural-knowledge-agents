@@ -1,0 +1,64 @@
+diff --git a/sympy/functions/special/tensor_functions.py b/sympy/functions/special/tensor_functions.py
+index 547f1b7f4..d68a51184 100755
+--- a/sympy/functions/special/tensor_functions.py
++++ b/sympy/functions/special/tensor_functions.py
+@@ -179,6 +179,35 @@ def _eval_power(self, expt):
+         if expt.is_negative and not -expt is S.One:
+             return 1/self
+ 
++
++    def _eval_sum(self, limit):
++        """
++        Evaluate the sum of KroneckerDelta over one of its indices.
++        
++        Examples
++        ========
++        >>> from sympy.functions.special.tensor_functions import KroneckerDelta
++        >>> from sympy import Sum, symbols
++        >>> i, j, n = symbols('i j n', integer=True, positive=True)
++        >>> Sum(KroneckerDelta(i, j), (i, 0, n)).doit()
++        Piecewise((1, (0 <= j) & (j <= n)), (0, True))
++        """
++        from sympy import Piecewise, And
++        from sympy.concrete.summations import Sum as SumClass
++        
++        i, j = self.args
++        
++        # If we're summing over the first argument
++        if i == limit.symbol:
++            # Sum(KroneckerDelta(i, j), (i, a, b)) = Piecewise((1, (a <= j) & (j <= b)), (0, True))
++            return Piecewise((1, And(limit.start <= j, j <= limit.stop)), (0, True))
++        # If we're summing over the second argument
++        elif j == limit.symbol:
++            # Sum(KroneckerDelta(i, j), (j, a, b)) = Piecewise((1, (a <= i) & (i <= b)), (0, True))
++            return Piecewise((1, And(limit.start <= i, i <= limit.stop)), (0, True))
++        else:
++            # If we're not summing over either argument, return unevaluated
++            return SumClass(self, limit)
+     @property
+     def is_above_fermi(self):
+         """
+diff --git a/sympy/matrices/expressions/matexpr.py b/sympy/matrices/expressions/matexpr.py
+index b4d759836..7714bb86c 100755
+--- a/sympy/matrices/expressions/matexpr.py
++++ b/sympy/matrices/expressions/matexpr.py
+@@ -9,6 +9,7 @@
+ from sympy.functions import conjugate, adjoint
+ from sympy.matrices import ShapeError
+ from sympy.simplify import simplify
++from sympy.functions.special.tensor_functions import KroneckerDelta
+ 
+ 
+ def _sympifyit(arg, retval=None):
+@@ -476,10 +477,7 @@ def conjugate(self):
+         return self
+ 
+     def _entry(self, i, j):
+-        if i == j:
+-            return S.One
+-        else:
+-            return S.Zero
++        return KroneckerDelta(i, j)
+ 
+     def _eval_determinant(self):
+         return S.One

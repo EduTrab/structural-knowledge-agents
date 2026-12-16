@@ -1,0 +1,55 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..c4864a999 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,22 +520,38 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
+-    if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
+-            annotation = ast_unparse(arg.annotation) or Parameter.empty
+-            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
+-
+-    for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++    # ``inspect.Parameter`` distinguishes between positional‑only and
++    # positional‑or‑keyword arguments.  The original implementation treated the
++    # two groups separately and always assigned ``Parameter.empty`` as the
++    # default for positional‑only arguments.  This caused the default values of
++    # positional‑only parameters to disappear when a function signature was
++    # reconstructed from a string – exactly the regression described in the
++    # upstream issue.
++
++    # ``ast.arguments`` stores positional‑only arguments in ``posonlyargs`` and
++    # regular positional arguments in ``args``.  The ``defaults`` attribute is a
++    # flat list that applies to *both* groups, corresponding to the last N
++    # arguments of the concatenated list ``posonlyargs + args``.  To correctly
++    # attach defaults we therefore need to iterate over the combined sequence
++    # and decide the appropriate ``kind`` for each element.
++    posonly = getattr(args, "posonlyargs", [])  # type: ignore[attr-defined]
++    regular = args.args
++    total = list(posonly) + list(regular)
++    total_len = len(total)
++    defaults_len = len(args.defaults)
++
++    for i, arg in enumerate(total):
++        # Determine whether a default value applies to this parameter.
++        if total_len - i <= defaults_len:
++            # ``defaults`` aligns to the right; compute the correct index.
++            default_index = i - (total_len - defaults_len)
++            default = ast_unparse(args.defaults[default_index])
+         else:
+             default = Parameter.empty
+ 
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+-        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
+-
++        kind = Parameter.POSITIONAL_ONLY if i < len(posonly) else Parameter.POSITIONAL_OR_KEYWORD
++        params.append(Parameter(arg.arg, kind, default=default, annotation=annotation))
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
+         params.append(Parameter(args.vararg.arg, Parameter.VAR_POSITIONAL,

@@ -1,0 +1,47 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..bed155498 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -246,12 +246,41 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
+         iworld_curr = -1
++
++        # For world axes that have been dropped by the slice we need to supply a
++        # placeholder value when calling the underlying WCS. The previous
++        # implementation used ``1.`` for these axes, which works for dimensionless
++        # axes but gives completely incorrect results for axes that have a
++        # physical unit (e.g. a spectral axis in Angstrom). In practice the most
++        # sensible placeholder is the reference world coordinate (the value
++        # defined by ``CRVAL``) because ``world_to_pixel`` maps the reference pixel
++        # to the reference world coordinate. Using the reference value therefore
++        # reproduces the behaviour of the full WCS when the dropped axis is at its
++        # reference value — the situation encountered when taking a slice at
++        # ``CRPIX``.
++        
++        # Get reference world values from the underlying low‑level WCS if
++        # possible. Most low‑level implementations (e.g. the FITSWCS wrapper)
++        # expose the underlying ``astropy.wcs.WCS`` object via the ``wcs``
++        # attribute and the reference values via ``crval``. If these attributes
++        # are not present we fall back to zeros which is the neutral element for
++        # most transformations.
++        if hasattr(self._wcs, "wcs") and hasattr(self._wcs.wcs, "crval"):
++            ref_world = self._wcs.wcs.crval
++        else:
++            # ``crval`` is an array of length ``world_n_dim``; ``np.zeros`` mimics
++            # that shape.
++            ref_world = np.zeros(self._wcs.world_n_dim)
++        
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                # Use the reference coordinate for the dropped axis instead of a
++                # hard‑coded ``1.`` which caused the infinite‑pixel bug.
++                world_arrays_new.append(ref_world[iworld])
++
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

@@ -1,0 +1,77 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..0960a4a57 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,4 +1,6 @@
+ from __future__ import annotations
++import os
++import tempfile
+ 
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+@@ -369,16 +371,57 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+-        self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+ 
++        # Determine docname for source-read event
++        docname = rel_filename
++        for suffix in self.env.config.source_suffix:
++            if docname.endswith(suffix):
++                docname = docname.removesuffix(suffix)
++                break
+ 
++        # Read original content
++        try:
++            encoding = self.options.get('encoding', self.state.document.settings.input_encoding)
++            e_handler = self.state.document.settings.input_encoding_error_handler
++            with open(filename, 'r', encoding=encoding, errors=e_handler) as f:
++                content = f.read()
++        except Exception as e:
++            logger.warning(f'Problems with "include" directive path: {filename}. {e}',
++                           location=(self.env.docname, self.lineno))
++            self.arguments[0] = filename
++            return super().run()
++
++        # Apply source-read event
++        arg = [content]
++        self.env.app.events.emit('source-read', docname, arg)
++        modified_content = arg[0]
++
++        if modified_content == content:
++            # No change, just use the original filename
++            self.arguments[0] = filename
++            return super().run()
++
++        # Modified content, use a temporary file to leverage BaseInclude.run's logic
++        # and avoid duplicating complex filtering/processing.
++        if hasattr(self.state.document.settings, 'record_dependencies'):
++            self.state.document.settings.record_dependencies.add(filename)
++
++        with tempfile.NamedTemporaryFile(mode='w', delete=False, 
++                                         encoding=encoding, suffix='.rst') as tmp:
++            tmp.write(modified_content)
++            tmp_path = tmp.name
++
++        try:
++            self.arguments[0] = tmp_path
++            return super().run()
++        finally:
++            if os.path.exists(tmp_path):
++                os.remove(tmp_path)
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+     directives.register_directive('sectionauthor', Author)
+arallel_write_safe': True,
+     }
++rue,
++    }

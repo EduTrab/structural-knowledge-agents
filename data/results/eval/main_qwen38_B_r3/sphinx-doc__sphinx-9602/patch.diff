@@ -1,0 +1,43 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..86ede6550 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -15,7 +15,7 @@ import sys
+ import typing
+ import warnings
+ from inspect import Parameter
+-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Type, cast
++from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Type, cast
+ 
+ from docutils import nodes
+ from docutils.nodes import Element, Node
+@@ -122,7 +122,10 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Constant):  # type: ignore
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
++            elif node.value is None:
++                return [nodes.Text(node.value)]
+             else:
++                literals.add(str(node.value))
+                 return [nodes.Text(node.value)]
+         elif isinstance(node, ast.Expr):
+             return unparse(node.value)
+@@ -171,6 +174,7 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+ 
+             raise SyntaxError  # unsupported syntax
+ 
++    literals: Set[str] = set()
+     if env is None:
+         warnings.warn("The env parameter for _parse_annotation becomes required now.",
+                       RemovedInSphinx50Warning, stacklevel=2)
+@@ -180,6 +184,10 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         result = unparse(tree)
+         for i, node in enumerate(result):
+             if isinstance(node, nodes.Text) and node.strip():
++                if str(node) in literals:
++                    # literal value (e.g. inside ``Literal[...]``) is not a
++                    # reference to a type, so keep it as plain text
++                    continue
+                 result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:

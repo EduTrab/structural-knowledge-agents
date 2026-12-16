@@ -1,0 +1,54 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..c445c985f 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -251,11 +251,48 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                # This world dimension was dropped when slicing, but the
++                # underlying WCS still requires a value to be passed to
++                # world_to_pixel_values. We start with an arbitrary value,
++                # which may be incorrect if the dropped world dimension is
++                # coupled to the kept ones, and refine it below.
++                world_arrays_new.append(0.)
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+ 
++        # If any pixel dimensions were dropped, the corresponding world
++        # dimensions were also dropped. The arbitrary value used above for the
++        # dropped world dimensions only gives the correct kept pixel values if
++        # the dropped world dimension is not coupled to the kept ones. When a
++        # coupling exists (e.g. a non-diagonal PC matrix), the kept pixel
++        # values depend on the dropped world value. We therefore iterate, using
++        # the world value corresponding to the sliced (dropped) pixel, to
++        # determine the correct value of the dropped world dimension.
++        pixel_dropped = [ip for ip in range(self._wcs.pixel_n_dim)
++                         if isinstance(self._slices_pixel[ip], numbers.Integral)]
++
++        if pixel_dropped:
++            for _ in range(10):
++                pixel_full = [pixel_arrays[ip] for ip in range(self._wcs.pixel_n_dim)]
++                for ip in pixel_dropped:
++                    pixel_full[ip] = self._slices_pixel[ip]
++
++                world_full = list(self._wcs.pixel_to_world_values(*pixel_full))
++                for iworld in range(self._wcs.world_n_dim):
++                    if iworld not in self._world_keep:
++                        world_arrays_new[iworld] = world_full[iworld]
++
++                world_arrays_new = np.broadcast_arrays(*world_arrays_new)
++                pixel_new = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++
++                converged = all(np.allclose(p, n, rtol=1e-13, atol=1e-13)
++                                for p, n in zip(pixel_arrays, pixel_new))
++                pixel_arrays = pixel_new
++
++                if converged:
++                    break
++
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+                 pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start

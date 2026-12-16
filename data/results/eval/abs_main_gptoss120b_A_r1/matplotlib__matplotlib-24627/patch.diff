@@ -1,0 +1,32 @@
+diff --git a/lib/matplotlib/axes/_base.py b/lib/matplotlib/axes/_base.py
+index 90b0bf117e..511d0f77af 100644
+--- a/lib/matplotlib/axes/_base.py
++++ b/lib/matplotlib/axes/_base.py
+@@ -1308,6 +1308,27 @@ class _AxesBase(martist.Artist):
+         self._get_patches_for_fill = _process_plot_var_args(self, 'fill')
+ 
+         self._gridOn = mpl.rcParams['axes.grid']
++        # Detach any existing child artists from this Axes.
++        # Axes.clear previously only reset internal state but left the
++        # .axes and .figure attributes of the child artists untouched.
++        # This caused stale references, e.g. a Line2D kept a reference to the
++        # cleared Axes, breaking the invariant that de‑parented artists have
++        # .axes set to None (see PR description).  We explicitly remove each
++        # child using the public Artist.remove method which also updates the
++        # mouse‑over set and stale flags.  list(self._children) creates a copy
++        # so that we can safely modify self._children while iterating.
++        for _child in list(self._children):
++            try:
++                _child.remove()
++            except Exception:
++                # remove may raise if the artist does not support removal
++                # (e.g., some internal objects). In that case we fall back to
++                # manually clearing the reference to avoid leaving dangling
++                # axes/figure links.
++                if hasattr(_child, "axes"):
++                    _child.axes = None
++                if getattr(_child, "figure", None) is not None:
++                    _child.figure = None
+         self._children = []
+         self._mouseover_set = _OrderedSet()
+         self.child_axes = []

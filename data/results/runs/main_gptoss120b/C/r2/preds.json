@@ -1,0 +1,152 @@
+{
+  "django__django-13212": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-13212",
+    "model_patch": "diff --git a/django/core/validators.py b/django/core/validators.py\nindex 84b4f31ec7..7a3070ea15 100644\n--- a/django/core/validators.py\n+++ b/django/core/validators.py\n@@ -48,7 +48,7 @@ class RegexValidator:\n         regex_matches = self.regex.search(str(value))\n         invalid_input = regex_matches if self.inverse_match else not regex_matches\n         if invalid_input:\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n \n     def __eq__(self, other):\n         return (\n@@ -100,11 +100,11 @@ class URLValidator(RegexValidator):\n \n     def __call__(self, value):\n         if not isinstance(value, str):\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n         # Check if the scheme is valid.\n         scheme = value.split('://')[0].lower()\n         if scheme not in self.schemes:\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n \n         # Then check full URL\n         try:\n@@ -115,7 +115,7 @@ class URLValidator(RegexValidator):\n                 try:\n                     scheme, netloc, path, query, fragment = urlsplit(value)\n                 except ValueError:  # for example, \"Invalid IPv6 URL\"\n-                    raise ValidationError(self.message, code=self.code)\n+                    raise ValidationError(self.message, code=self.code, params={'value': value})\n                 try:\n                     netloc = punycode(netloc)  # IDN -> ACE\n                 except UnicodeError:  # invalid domain part\n@@ -132,14 +132,14 @@ class URLValidator(RegexValidator):\n                 try:\n                     validate_ipv6_address(potential_ip)\n                 except ValidationError:\n-                    raise ValidationError(self.message, code=self.code)\n+                    raise ValidationError(self.message, code=self.code, params={'value': value})\n \n         # The maximum length of a full host name is 253 characters per RFC 1034\n         # section 3.1. It's defined to be 255 bytes or less, but this includes\n         # one byte for the length of the name and one byte for the trailing dot\n         # that's used to indicate absolute names in DNS.\n         if len(urlsplit(value).netloc) > 253:\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n \n \n integer_validator = RegexValidator(\n@@ -208,12 +208,12 @@ class EmailValidator:\n \n     def __call__(self, value):\n         if not value or '@' not in value:\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n \n         user_part, domain_part = value.rsplit('@', 1)\n \n         if not self.user_regex.match(user_part):\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n \n         if (domain_part not in self.domain_allowlist and\n                 not self.validate_domain_part(domain_part)):\n@@ -225,7 +225,7 @@ class EmailValidator:\n             else:\n                 if self.validate_domain_part(domain_part):\n                     return\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n \n     def validate_domain_part(self, domain_part):\n         if self.domain_regex.match(domain_part):\n@@ -272,12 +272,12 @@ def validate_ipv4_address(value):\n     try:\n         ipaddress.IPv4Address(value)\n     except ValueError:\n-        raise ValidationError(_('Enter a valid IPv4 address.'), code='invalid')\n+        raise ValidationError(_('Enter a valid IPv4 address.'), code='invalid', params={'value': value})\n \n \n def validate_ipv6_address(value):\n     if not is_valid_ipv6_address(value):\n-        raise ValidationError(_('Enter a valid IPv6 address.'), code='invalid')\n+        raise ValidationError(_('Enter a valid IPv6 address.'), code='invalid', params={'value': value})\n \n \n def validate_ipv46_address(value):\n@@ -287,7 +287,7 @@ def validate_ipv46_address(value):\n         try:\n             validate_ipv6_address(value)\n         except ValidationError:\n-            raise ValidationError(_('Enter a valid IPv4 or IPv6 address.'), code='invalid')\n+            raise ValidationError(_('Enter a valid IPv4 or IPv6 address.'), code='invalid', params={'value': value})\n \n \n ip_address_validator_map = {\n@@ -438,7 +438,7 @@ class DecimalValidator:\n     def __call__(self, value):\n         digit_tuple, exponent = value.as_tuple()[1:]\n         if exponent in {'F', 'n', 'N'}:\n-            raise ValidationError(self.messages['invalid'])\n+            raise ValidationError(self.messages['invalid'], params={'value': value})\n         if exponent >= 0:\n             # A positive exponent adds that many trailing zeros.\n             digits = len(digit_tuple) + exponent\n@@ -460,20 +460,20 @@ class DecimalValidator:\n             raise ValidationError(\n                 self.messages['max_digits'],\n                 code='max_digits',\n-                params={'max': self.max_digits},\n+                params={'max': self.max_digits, 'value': value},\n             )\n         if self.decimal_places is not None and decimals > self.decimal_places:\n             raise ValidationError(\n                 self.messages['max_decimal_places'],\n                 code='max_decimal_places',\n-                params={'max': self.decimal_places},\n+                params={'max': self.decimal_places, 'value': value},\n             )\n         if (self.max_digits is not None and self.decimal_places is not None and\n                 whole_digits > (self.max_digits - self.decimal_places)):\n             raise ValidationError(\n                 self.messages['max_whole_digits'],\n                 code='max_whole_digits',\n-                params={'max': (self.max_digits - self.decimal_places)},\n+                params={'max': (self.max_digits - self.decimal_places), 'value': value},\n             )\n \n     def __eq__(self, other):\n@@ -550,7 +550,7 @@ class ProhibitNullCharactersValidator:\n \n     def __call__(self, value):\n         if '\\x00' in str(value):\n-            raise ValidationError(self.message, code=self.code)\n+            raise ValidationError(self.message, code=self.code, params={'value': value})\n \n     def __eq__(self, other):\n         return (\n"
+  },
+  "sympy__sympy-14248": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-14248",
+    "model_patch": ""
+  },
+  "django__django-12325": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-12325",
+    "model_patch": ""
+  },
+  "sympy__sympy-12489": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-12489",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-8548": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-8548",
+    "model_patch": ""
+  },
+  "pytest-dev__pytest-10356": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "pytest-dev__pytest-10356",
+    "model_patch": ""
+  },
+  "astropy__astropy-14369": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "astropy__astropy-14369",
+    "model_patch": "diff --git a/astropy/io/ascii/cds.py b/astropy/io/ascii/cds.py\nindex 7a83fc39b..563feafd9 100644\n--- a/astropy/io/ascii/cds.py\n+++ b/astropy/io/ascii/cds.py\n@@ -16,6 +16,37 @@ import re\n from contextlib import suppress\n \n from astropy.units import Unit\n+def _parse_cds_unit(unit_str):\n+    \"\"\"Parse a CDS unit string respecting left\u2011to\u2011right division.\n++\n++    Handles optional power\u2011of\u2011ten prefix (e.g. ``10+3``) and then applies\n++    sequential divisions as specified by the CDS standard.\n++    \"\"\"\n+    parts = unit_str.split('/')\n+    if not parts:\n+        return Unit(1)\n+    first = parts[0]\n+    factor = 1.0\n+    import re as _re\n+    m = _re.match(r'^(?P<prefix>\\d+[+\\-]\\d+)(?P<rest>.*)$', first)\n+    if m:\n+        prefix = m.group('prefix')\n+        rest = m.group('rest')\n+        if '+' in prefix:\n+            exp = int(prefix.split('+')[1])\n+        else:\n+            exp = -int(prefix.split('-')[1])\n+        factor = 10 ** exp\n+        first_unit = rest\n+    else:\n+        first_unit = first\n+    result = factor * Unit(1)\n+    if first_unit:\n+        result *= Unit(first_unit)\n+    for part in parts[1:]:\n+        if part:\n+            result /= Unit(part)\n+    return result\n \n from . import core, fixedwidth\n \n@@ -126,13 +157,13 @@ class CdsHeader(core.BaseHeader):\n                 col.start = int(\n                     re.sub(r'[-\\s]', '', match.group('start') or match.group('end'))) - 1  # fmt: skip\n                 col.end = int(match.group(\"end\"))\n-                unit = match.group(\"units\")\n-                if unit == \"---\":\n-                    col.unit = None  # \"---\" is the marker for no unit in CDS/MRT table\n+                unit_str = match.group(\"units\")\n+                if unit_str == \"---\":\n+                    col.unit = None  # marker for no unit in CDS/MRT table\n                 else:\n-                    col.unit = Unit(unit, format=\"cds\", parse_strict=\"warn\")\n-                col.description = (match.group(\"descr\") or \"\").strip()\n+                    col.unit = _parse_cds_unit(unit_str)\n                 col.raw_type = match.group(\"format\")\n+                col.description = (match.group(\"descr\") or \"\").strip()\n                 col.type = self.get_col_type(col)\n \n                 match = re.match(\n"
+  },
+  "django__django-13658": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-13658",
+    "model_patch": "diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py\nindex 1ba093e51f..e411e86348 100755\n--- a/django/core/management/__init__.py\n+++ b/django/core/management/__init__.py\n@@ -344,7 +344,7 @@ class ManagementUtility:\n         # Preprocess options to extract --settings and --pythonpath.\n         # These options could affect the commands that are available, so they\n         # must be processed early.\n-        parser = CommandParser(usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)\n+        parser = CommandParser(prog=self.prog_name, usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)\n         parser.add_argument('--settings')\n         parser.add_argument('--pythonpath')\n         parser.add_argument('args', nargs='*')  # catch-all\n"
+  },
+  "sphinx-doc__sphinx-11510": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-11510",
+    "model_patch": ""
+  },
+  "pytest-dev__pytest-5787": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "pytest-dev__pytest-5787",
+    "model_patch": ""
+  },
+  "astropy__astropy-13579": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "astropy__astropy-13579",
+    "model_patch": ""
+  },
+  "django__django-14155": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-14155",
+    "model_patch": "diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py\nindex 9b00e24509..c8ab488ed0 100755\n--- a/django/urls/resolvers.py\n+++ b/django/urls/resolvers.py\n@@ -51,6 +51,11 @@ class ResolverMatch:\n         else:\n             # A function-based view\n             self._func_path = func.__module__ + '.' + func.__name__\n+        # Handle functools.partial objects\n+        if isinstance(self.func, functools.partial):\n+            self.partial_func = self.func\n+            underlying = self.func.func\n+            self._func_path = underlying.__module__ + \".\" + underlying.__name__\n \n         view_path = url_name or self._func_path\n         self.view_name = ':'.join(self.namespaces + [view_path])\n@@ -59,8 +64,13 @@ class ResolverMatch:\n         return (self.func, self.args, self.kwargs)[index]\n \n     def __repr__(self):\n+        func_repr = self._func_path\n+        # Include partial arguments in the representation if this ResolverMatch was created\n+        # from a functools.partial view.\n+        if hasattr(self, \"partial_func\"):\n+            func_repr = f\"{self._func_path}<partial args={self.partial_func.args}, kwargs={self.partial_func.keywords}>\"\n         return \"ResolverMatch(func=%s, args=%s, kwargs=%s, url_name=%s, app_names=%s, namespaces=%s, route=%s)\" % (\n-            self._func_path, self.args, self.kwargs, self.url_name,\n+            func_repr, self.args, self.kwargs, self.url_name,\n             self.app_names, self.namespaces, self.route,\n         )\n \n"
+  },
+  "sympy__sympy-12419": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-12419",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-26323": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-26323",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-24627": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-24627",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-13124": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-13124",
+    "model_patch": "diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py\nindex 24394f869..122b8a34f 100644\n--- a/sklearn/model_selection/_split.py\n+++ b/sklearn/model_selection/_split.py\n@@ -620,7 +620,18 @@ class StratifiedKFold(_BaseKFold):\n         super().__init__(n_splits, shuffle, random_state)\n \n     def _make_test_folds(self, X, y=None):\n-        rng = self.random_state\n+        # self.random_state can be None, an int or a np.random.RandomState instance.\n+        # The original implementation used the same rng for every class,\n+        # which meant that when shuffle=True each class received the identical\n+        # permutation. This resulted in only the order of the folds being shuffled\n+        # while the composition of each fold remained deterministic, contradicting\n+        # the documented behaviour. To fix this we create a fresh RandomState\n+        # for each class. check_random_state converts the user supplied seed\n+        # into a RandomState (or None). When shuffling, we draw a new seed\n+        # from this base generator for each class and instantiate a new\n+        # RandomState with that seed, ensuring independent but reproducible\n+        # shuffles per class.\n+        base_rng = check_random_state(self.random_state) if self.shuffle else None\n         y = np.asarray(y)\n         type_of_target_y = type_of_target(y)\n         allowed_target_types = ('binary', 'multiclass')\n@@ -651,10 +662,18 @@ class StratifiedKFold(_BaseKFold):\n         # NOTE: Passing the data corresponding to ith class say X[y==class_i]\n         # will break when the data is not 100% stratifiable for all classes.\n         # So we pass np.zeroes(max(c, n_splits)) as data to the KFold\n-        per_cls_cvs = [\n-            KFold(self.n_splits, shuffle=self.shuffle,\n-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))\n-            for count in y_counts]\n+        # Generate a KFold splitter for each class.  When shuffling we\n+        # provide a *different* RandomState to each splitter so that the\n+        # intra-class ordering varies across classes.\n+        per_cls_cvs = []\n+        for count in y_counts:\n+            if self.shuffle:\n+                seed = base_rng.randint(np.iinfo(np.int32).max)\n+                rnd = np.random.RandomState(seed)\n+            else:\n+                rnd = None\n+            cv = KFold(self.n_splits, shuffle=self.shuffle, random_state=rnd)\n+            per_cls_cvs.append(cv.split(np.zeros(max(count, self.n_splits))))\n \n         test_folds = np.zeros(n_samples, dtype=np.int)\n         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):\n"
+  },
+  "matplotlib__matplotlib-23314": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-23314",
+    "model_patch": ""
+  },
+  "sympy__sympy-13877": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-13877",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-9602": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-9602",
+    "model_patch": "diff --git a/sphinx/util/typing.py b/sphinx/util/typing.py\nindex cf4318cda..8ecad9473 100644\n--- a/sphinx/util/typing.py\n+++ b/sphinx/util/typing.py\n@@ -176,8 +176,14 @@ def _restify_py37(cls: Optional[Type]) -> str:\n         elif cls.__module__ == 'typing' and cls._name == 'Callable':\n             args = ', '.join(restify(a) for a in cls.__args__[:-1])\n             text += r\"\\ [[%s], %s]\" % (args, restify(cls.__args__[-1]))\n-        elif cls.__module__ == 'typing' and getattr(origin, '_name', None) == 'Literal':\n-            text += r\"\\ [%s]\" % ', '.join(repr(a) for a in cls.__args__)\n+# ``typing.Literal`` values are not classes and should not be treated as references. Using ``repr(a)`` produced plain text like ``True`` which in\n+# some Sphinx versions was still interpreted as a reference, triggering\n+# nitpick warnings about a missing ``py:class``. By wrapping each value in\n+# inline literal markup (````True````) we ensure they are rendered as\n+# literals and are ignored by the reference checker.\n+        elif cls.__module__ == \"typing\" and getattr(origin, \"_name\", None) == \"Literal\":\n+            args = \", \".join(\"``%s``\" % a for a in cls.__args__)\n+            text += r\"\\ [%s]\" % args\n         elif cls.__args__:\n             text += r\"\\ [%s]\" % \", \".join(restify(a) for a in cls.__args__)\n \n"
+  },
+  "django__django-16801": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-16801",
+    "model_patch": "diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py\nindex 7f8eb128e1..1218bdf61b 100644\n--- a/django/db/models/fields/files.py\n+++ b/django/db/models/fields/files.py\n@@ -441,7 +441,18 @@ class ImageField(FileField):\n         # after their corresponding image field don't stay cleared by\n         # Model.__init__, see bug #11196.\n         # Only run post-initialization dimension update on non-abstract models\n-        if not cls._meta.abstract:\n+        # and only when the field actually defines width or height fields.\n+        # Connecting the ``post_init`` signal when no dimension fields are\n+        # present adds unnecessary overhead: the handler does nothing but is\n+        # still executed for every model instance creation, which can be\n+        # costly when many ``ImageField`` instances are used.  Historically the\n+        # signal was always connected, even when ``width_field`` and\n+        # ``height_field`` were ``None``.  We now guard the connection behind a\n+        # check for either attribute, preserving existing behaviour for models\n+        # that rely on automatic dimension population while avoiding the\n+        # performance penalty for the common case where dimensions are not\n+        # stored.\n+        if (self.width_field or self.height_field) and not cls._meta.abstract:\n             signals.post_init.connect(self.update_dimension_fields, sender=cls)\n \n     def update_dimension_fields(self, instance, force=False, *args, **kwargs):\n"
+  },
+  "django__django-15741": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "django__django-15741",
+    "model_patch": "diff --git a/django/utils/formats.py b/django/utils/formats.py\nindex 3f38322d84..87971a1545 100644\n--- a/django/utils/formats.py\n+++ b/django/utils/formats.py\n@@ -98,6 +98,11 @@ def get_format_modules(lang=None):\n \n \n def get_format(format_type, lang=None, use_l10n=None):\n+    # ``format_type`` may be a lazy object (e.g. the result of ``_`` for translations). ``getattr`` requires a plain string for the attribute name,\n+    # so we coerce non-string values to ``str`` which forces lazy evaluation.\n+    if not isinstance(format_type, (str, list, tuple)):\n+        format_type = str(format_type)\n+    \n     \"\"\"\n     For a specific format type, return the format for the current\n     language (locale). Default to the format in the settings.\n"
+  },
+  "sphinx-doc__sphinx-7757": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-7757",
+    "model_patch": ""
+  },
+  "sympy__sympy-22714": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-22714",
+    "model_patch": "diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py\nindex 73c20334d0..e8606524d2 100755\n--- a/sympy/geometry/point.py\n+++ b/sympy/geometry/point.py\n@@ -152,7 +152,7 @@ def __new__(cls, *args, **kwargs):\n                         'warn' or 'ignore'.'''))\n         if any(coords[dim:]):\n             raise ValueError('Nonzero coordinates cannot be removed.')\n-        if any(a.is_number and im(a) for a in coords):\n+        if any(a.is_number and not im(a).is_zero for a in coords):\n             raise ValueError('Imaginary coordinates are not permitted.')\n         if not all(isinstance(a, Expr) for a in coords):\n             raise TypeError('Coordinates must be valid SymPy expressions.')\n"
+  },
+  "sphinx-doc__sphinx-7454": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-7454",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-24149": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-24149",
+    "model_patch": "diff --git a/lib/matplotlib/cbook/__init__.py b/lib/matplotlib/cbook/__init__.py\nindex 34c6ddb861..8f4dcbc982 100755\n--- a/lib/matplotlib/cbook/__init__.py\n+++ b/lib/matplotlib/cbook/__init__.py\n@@ -1746,7 +1746,17 @@ def _safe_first_finite(obj, *, skip_nonfinite=True):\n         raise RuntimeError(\"matplotlib does not \"\n                            \"support generators as input\")\n     else:\n-        return next(val for val in obj if safe_isfinite(val))\n+        # ``obj`` may contain only non\u2011finite values (e.g. all ``np.nan``).\n+        # Previously this raised ``StopIteration`` which propagated up to\n+        # callers like ``Axes._convert_dx`` and caused ``ax.bar`` to error\n+        # when the *x* positions were all ``nan``.  Returning ``np.nan``\n+        # preserves the original intent of providing a placeholder value and\n+        # allows the calling code to continue handling the empty dataset\n+        # gracefully.\n+        try:\n+            return next(val for val in obj if safe_isfinite(val))\n+        except StopIteration:\n+            return np.nan\n \n \n def sanitize_sequence(data):\n"
+  },
+  "matplotlib__matplotlib-13989": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "matplotlib__matplotlib-13989",
+    "model_patch": "diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py\nindex 4b73d5229..ae3242819 100644\n--- a/lib/matplotlib/axes/_axes.py\n+++ b/lib/matplotlib/axes/_axes.py\n@@ -6684,9 +6684,14 @@ optional.\n         else:\n             hist_kwargs['range'] = bin_range\n \n+        # Preserve any existing ``hist_kwargs`` (e.g., ``range``) when\n+        # ``density`` is requested.  Previously ``hist_kwargs`` was replaced\n+        # with a new dictionary containing only ``density``, which dropped the\n+        # ``range`` argument and led to incorrect bin edges when\n+        # ``density=True`` and a custom ``range`` was supplied.\n         density = bool(density) or bool(normed)\n         if density and not stacked:\n-            hist_kwargs = dict(density=density)\n+            hist_kwargs['density'] = density\n \n         # List to store all the top coordinates of the histograms\n         tops = []\n"
+  },
+  "sympy__sympy-21847": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sympy__sympy-21847",
+    "model_patch": "diff --git a/sympy/polys/monomials.py b/sympy/polys/monomials.py\nindex 0e84403307..42598d57b5 100755\n--- a/sympy/polys/monomials.py\n+++ b/sympy/polys/monomials.py\n@@ -116,32 +116,22 @@ def itermonomials(variables, max_degrees, min_degrees=None):\n         if not variables or max_degree == 0:\n             yield S.One\n             return\n-        # Force to list in case of passed tuple or other incompatible collection\n-        variables = list(variables) + [S.One]\n-        if all(variable.is_commutative for variable in variables):\n-            monomials_list_comm = []\n-            for item in combinations_with_replacement(variables, max_degree):\n-                powers = dict()\n-                for variable in variables:\n-                    powers[variable] = 0\n-                for variable in item:\n-                    if variable != 1:\n-                        powers[variable] += 1\n-                if max(powers.values()) >= min_degree:\n-                    monomials_list_comm.append(Mul(*item))\n-            yield from set(monomials_list_comm)\n-        else:\n-            monomials_list_non_comm = []\n-            for item in product(variables, repeat=max_degree):\n-                powers = dict()\n-                for variable in variables:\n-                    powers[variable] = 0\n-                for variable in item:\n-                    if variable != 1:\n-                        powers[variable] += 1\n-                if max(powers.values()) >= min_degree:\n-                    monomials_list_non_comm.append(Mul(*item))\n-            yield from set(monomials_list_non_comm)\n+                # Updated implementation\n+        variables = list(variables)\n+        # Yield the constant monomial when the degree range includes 0\n+        if min_degree == 0:\n+            yield S.One\n+\n+        def _yield_degree(d):\n+            if all(v.is_commutative for v in variables):\n+                for combo in combinations_with_replacement(variables, d):\n+                    yield Mul(*combo)\n+            else:\n+                for tup in product(variables, repeat=d):\n+                    yield Mul(*tup)\n+\n+        for deg in range(max(min_degree, 1), max_degree + 1):\n+            yield from _yield_degree(deg)\n     else:\n         if any(min_degrees[i] > max_degrees[i] for i in range(n)):\n             raise ValueError('min_degrees[i] must be <= max_degrees[i] for all i')\n"
+  },
+  "sphinx-doc__sphinx-7910": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "sphinx-doc__sphinx-7910",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-14496": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-14496",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-25232": {
+    "model_name_or_path": "hosted_vllm/openai/gpt-oss-120b",
+    "instance_id": "scikit-learn__scikit-learn-25232",
+    "model_patch": ""
+  }
+}

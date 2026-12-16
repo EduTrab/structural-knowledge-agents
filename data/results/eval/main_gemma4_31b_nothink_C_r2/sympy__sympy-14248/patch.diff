@@ -1,0 +1,71 @@
+diff --git a/sympy/matrices/expressions/matexpr.py b/sympy/matrices/expressions/matexpr.py
+index 07dd23549..dc0103e6b 100644
+--- a/sympy/matrices/expressions/matexpr.py
++++ b/sympy/matrices/expressions/matexpr.py
+@@ -247,6 +247,15 @@ def adjoint(self):
+ 
+     def as_coeff_Mul(self, rational=False):
+         """Efficiently extract the coefficient of a product. """
++        if self.is_MatMul:
++            coeff, matrices = self.as_coeff_matrices()
++            if coeff.is_Number:
++                if not rational or coeff.is_Rational:
++                    if len(matrices) == 1:
++                        return coeff, matrices[0]
++                    return coeff, self.func(*matrices)
++                elif coeff.is_negative:
++                    return S.NegativeOne, self.func(-coeff, *matrices)
+         return S.One, self
+ 
+     def conjugate(self):
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..1d5c53ac3 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1482,14 +1482,17 @@ def _print_MatAdd(self, expr):
+         return tex
+ 
+     def _print_MatMul(self, expr):
+-        from sympy import Add, MatAdd, HadamardProduct
+-
+-        def parens(x):
+-            if isinstance(x, (Add, MatAdd, HadamardProduct)):
+-                return r"\left(%s\right)" % self._print(x)
+-            return self._print(x)
+-        return ' '.join(map(parens, expr.args))
+-
++        c, e = expr.as_coeff_Mul()
++        if c == -1:
++            return "-" + self._print(e)
++        if c == 1:
++            from sympy import Add, MatAdd, HadamardProduct
++            def parens(x):
++                if isinstance(x, (Add, MatAdd, HadamardProduct)):
++                    return r'\left(%s\right)' % self._print(x)
++                return self._print(x)
++            return ' '.join(map(parens, expr.args))
++        return str(c) + " " + self._print(e)
+     def _print_Mod(self, expr, exp=None):
+         if exp is not None:
+             return r'\left(%s\bmod{%s}\right)^{%s}' % (self.parenthesize(expr.args[0],
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..1c25891c9 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -304,9 +304,13 @@ def _print_Mul(self, expr):
+             return sign + '*'.join(a_str) + "/(%s)" % '*'.join(b_str)
+ 
+     def _print_MatMul(self, expr):
+-        return '*'.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
+-
++        c, e = expr.as_coeff_Mul()
++        if c == -1:
++            return "-" + self._print(e)
++        if c == 1:
++            return '*'.join([self.parenthesize(arg, precedence(expr))
++                for arg in expr.args])
++        return str(c) + "*" + self._print(e)
+     def _print_HadamardProduct(self, expr):
+         return '.*'.join([self.parenthesize(arg, precedence(expr))
+             for arg in expr.args])

@@ -1,0 +1,74 @@
+diff --git a/sympy/matrices/matrices.py b/sympy/matrices/matrices.py
+index 97cde62e2..d4d67349d 100644
+--- a/sympy/matrices/matrices.py
++++ b/sympy/matrices/matrices.py
+@@ -213,7 +213,24 @@ def entry(i, j):
+ 
+             return sign*bareiss(self._new(mat.rows - 1, mat.cols - 1, entry), pivot_val)
+ 
+-        return cancel(bareiss(self))
++        # Compute the determinant using the Bareiss algorithm.  For many
++        # dense symbolic matrices this gives a compact result, however the
++        # algorithm can produce a ``NaN`` expression for certain symbolic
++        # patterns (see SymPy issue #12362).  ``NaN`` later triggers a
++        # ``TypeError: Invalid NaN comparison`` when the expression is
++        # processed by ``factor_terms`` during simplification.  To make the
++        # determinant robust we catch this error and fall back to an
++        # alternative algorithm (Berkowitz) which handles symbolic matrices
++        # without producing ``NaN``.
++        try:
++            result = cancel(bareiss(self))
++        except TypeError as e:
++            if 'Invalid NaN comparison' in str(e):
++                return self._eval_det_berkowitz()
++            raise
++        if result == S.NaN:
++            return self._eval_det_berkowitz()
++        return result
+ 
+     def _eval_det_berkowitz(self):
+         """ Use the Berkowitz algorithm to compute the determinant."""
+@@ -4246,3 +4263,43 @@ def _find_reasonable_pivot_naive(col, iszerofunc=_iszero, simpfunc=None):
+                 return i, tmp_col_val, False, newly_determined
+ 
+     return indeterminates[0][0], indeterminates[0][1], True, newly_determined
++# indeterminates are unused.
++    # Otherwise, the only viable candidate pivots are symbolic.
++    # In this case, indeterminates will have at least one entry,
++    # and all but the first entry are ignored when simpfunc is None.
++    indeterminates = []
++    for i, col_val in enumerate(col):
++        col_val_is_zero = iszerofunc(col_val)
++        if col_val_is_zero == False:
++            # This pivot candidate is non-zero.
++            return i, col_val, False, []
++        elif col_val_is_zero is None:
++            # The candidate pivot's comparison with zero
++            # is indeterminate.
++            indeterminates.append((i, col_val))
++
++    if len(indeterminates) == 0:
++        # All candidate pivots are guaranteed to be zero, i.e. there is
++        # no pivot.
++        return None, None, False, []
++
++    if simpfunc is None:
++        # Caller did not pass in a simplification function that might
++        # determine if an indeterminate pivot candidate is guaranteed
++        # to be nonzero, so assume the first indeterminate candidate
++        # is non-zero.
++        return indeterminates[0][0], indeterminates[0][1], True, []
++
++    # newly_determined holds index-value pairs of candidate pivots
++    # that were simplified during the search for a non-zero pivot.
++    newly_determined = []
++    for i, col_val in indeterminates:
++        tmp_col_val = simpfunc(col_val)
++        if id(col_val) != id(tmp_col_val):
++            # simpfunc() simplified this candidate pivot.
++            newly_determined.append((i, tmp_col_val))
++            if iszerofunc(tmp_col_val) == False:
++                # Candidate pivot simplified to a guaranteed non-zero value.
++                return i, tmp_col_val, False, newly_determined
++
++    return indeterminates[0][0], indeterminates[0][1], True, newly_determined

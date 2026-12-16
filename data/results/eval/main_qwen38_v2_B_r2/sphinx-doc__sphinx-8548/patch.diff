@@ -1,0 +1,66 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..c020fb4f7 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -597,15 +597,25 @@ class Documenter:
+         if self.analyzer:
+             attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
+-                key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
+-                if key in attr_docs:
+-                    no_docstring = True
+-                    # make a copy of docstring for attributes to avoid cache
+-                    # the change of autodoc-process-docstring event.
+-                    docstrings = [list(attr_docs[key])]
+-
+-                    for i, line in enumerate(self.process_doc(docstrings)):
+-                        self.add_line(line, sourcename, i)
++                # The attribute docstring is stored in the source code under the
++                # namespace of the class in which the attribute is defined.  For
++                # inherited attributes, this is a base class, so the base class
++                # namespaces must be searched as well (issue #741).
++                keys = [('.'.join(self.objpath[:-1]), self.objpath[-1])]
++                if inspect.isclass(self.parent):
++                    keys.extend((cls.__name__, self.objpath[-1])
++                                for cls in self.parent.__mro__)
++
++                for key in keys:
++                    if key in attr_docs:
++                        no_docstring = True
++                        # make a copy of docstring for attributes to avoid cache
++                        # the change of autodoc-process-docstring event.
++                        docstrings = [list(attr_docs[key])]
++
++                        for i, line in enumerate(self.process_doc(docstrings)):
++                            self.add_line(line, sourcename, i)
++                        break
+ 
+         # add content from docstrings
+         if not no_docstring:
+@@ -689,6 +699,16 @@ class Documenter:
+         else:
+             attr_docs = {}
+ 
++        # In some cases, attributes are defined in a base class and inherited.
++        # To document them, the docstring stored in the base class source must be
++        # found, so the base class namespaces are searched as well (issue #741).
++        def find_inherited_attribute_doc(name: str) -> bool:
++            if inspect.isclass(self.object):
++                for cls in self.object.__mro__:
++                    if cls is not self.object and (cls.__name__, name) in attr_docs:
++                        return True
++            return False
++
+         # process members and determine which to skip
+         for obj in members:
+             membername, member = obj
+@@ -746,7 +766,8 @@ class Documenter:
+                         keep = has_doc or self.options.undoc_members
+                 else:
+                     keep = False
+-            elif (namespace, membername) in attr_docs:
++            elif ((namespace, membername) in attr_docs or
++                    find_inherited_attribute_doc(membername)):
+                 if want_all and isprivate:
+                     if self.options.private_members is None:
+                         keep = False

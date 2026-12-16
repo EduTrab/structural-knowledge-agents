@@ -1,0 +1,58 @@
+diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py
+index fdac0f3560..57a7cd759c 100755
+--- a/lib/matplotlib/axes/_axes.py
++++ b/lib/matplotlib/axes/_axes.py
+@@ -2180,12 +2180,12 @@ class Axes(_AxesBase):
+             # wrap numpy arrays.
+             try:
+                 x0 = cbook._safe_first_finite(x0)
+-            except (TypeError, IndexError, KeyError):
++            except (TypeError, IndexError, KeyError, StopIteration):
+                 pass
+ 
+             try:
+                 x = cbook._safe_first_finite(xconv)
+-            except (TypeError, IndexError, KeyError):
++            except (TypeError, IndexError, KeyError, StopIteration):
+                 x = xconv
+ 
+             delist = False
+@@ -3466,19 +3466,32 @@ class Axes(_AxesBase):
+             Otherwise, fallback to casting to an object array.
+             """
+ 
++            # Check if the first element is an array sub-class
++            # safe_first_element because getitem is index-first not
++            # location first on pandas objects so err[0] almost always
++            # fails.
++            is_array_subclass = False
++            if np.iterable(err) and len(err) > 0:
++                try:
++                    is_array_subclass = isinstance(cbook._safe_first_finite(err), np.ndarray)
++                except (StopIteration, TypeError):
++                    # If all elements are NaN or not iterable, fall back to object array
++                    pass
++            
+             if (
+                     # make sure it is not a scalar
+                     np.iterable(err) and
+                     # and it is not empty
+                     len(err) > 0 and
+-                    # and the first element is an array sub-class use
+-                    # safe_first_element because getitem is index-first not
+-                    # location first on pandas objects so err[0] almost always
+-                    # fails.
+-                    isinstance(cbook._safe_first_finite(err), np.ndarray)
++                    # and the first element is an array sub-class
++                    is_array_subclass
+             ):
+                 # Get the type of the first element
+-                atype = type(cbook._safe_first_finite(err))
++                try:
++                    atype = type(cbook._safe_first_finite(err))
++                except StopIteration:
++                    # If all elements are NaN, fall back to object array
++                    atype = None
+                 # Promote the outer container to match the inner container
+                 if atype is np.ndarray:
+                     # Converts using np.asarray, because data cannot

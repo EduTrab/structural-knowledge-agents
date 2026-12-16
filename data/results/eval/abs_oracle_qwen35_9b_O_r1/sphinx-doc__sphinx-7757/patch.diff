@@ -1,0 +1,48 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..647d76b68 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,15 +520,39 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # Calculate defaults for posonlyargs and args
++    # defaults apply to the last len(defaults) parameters
++    # which span both posonlyargs and args
++    posonlyargs_count = len(args.posonlyargs)  # type: ignore
++    args_count = len(args.args)
++    defaults_count = len(args.defaults)
++
++    # Total number of parameters
++    total_params = posonlyargs_count + args_count
++
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
++            # Calculate default for this posonlyarg
++            # The default applies to the last defaults_count parameters
++            # posonlyargs are at indices 0, 1, ..., posonlyargs_count-1 from the start
++            param_pos = i
++            if param_pos >= total_params - defaults_count:
++                # Calculate the default index
++                default_idx = param_pos - (total_params - defaults_count)
++                default = ast_unparse(args.defaults[default_idx])
++            else:
++                default = Parameter.empty
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=default, annotation=annotation))
+ 
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++        # Calculate default for this arg
++        # args are at indices posonlyargs_count, posonlyargs_count+1, ... from the start
++        param_pos = posonlyargs_count + i
++        if param_pos >= total_params - defaults_count:
++            default_idx = param_pos - (total_params - defaults_count)
++            default = ast_unparse(args.defaults[default_idx])
+         else:
+             default = Parameter.empty
+ 

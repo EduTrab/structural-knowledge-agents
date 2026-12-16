@@ -1,0 +1,232 @@
+diff --git a/fix_stratified_kfold.py b/fix_stratified_kfold.py
+new file mode 100644
+index 000000000..dc959441c
+--- /dev/null
++++ b/fix_stratified_kfold.py
+@@ -0,0 +1,105 @@
++import sys
++
++with open('sklearn/model_selection/_split.py', 'r') as f:
++    lines = f.readlines()
++
++new_lines = []
++i = 0
++while i < len(lines):
++    line = lines[i]
++    if 'def _make_test_folds(self, X, y=None):' in line:
++        new_lines.append(line)
++        i += 1
++        content = [
++            '        rng = check_random_state(self.random_state)\n',
++            '        y = np.asarray(y)\n',
++            '        type_of_target_y = type_of_target(y)\n',
++            '        allowed_target_types = (\'binary\', \'multiclass\')\n',
++            '        if type_of_target_y not in allowed_target_types:\n',
++            '            raise ValueError(\n',
++            '                \'Supported target types are: {}. Got {!r} instead.\'.format(\n',
++            '                    allowed_target_types, type_of_target_y))\n',
++            '\n',
++            '        y = column_or_1d(y)\n',
++            '        n_samples = y.shape[0]\n',
++            '        unique_y, y_inversed = np.unique(y, return_inverse=True)\n',
++            '        y_counts = np.bincount(y_inversed)\n',
++            '        min_groups = np.min(y_counts)\n',
++            '        if np.all(self.n_splits > y_counts):\n',
++            '            raise ValueError(\"n_splits=%d cannot be greater than the\"\n',
++            '                             \" number of members in each class.\"\n',
++            '                             % (self.n_splits))\n',
++            '        if self.n_splits > min_groups:\n',
++            '            warnings.warn((\"The least populated class in y has only %d\"\n',
++            '                           \" members, which is too few. The minimum\"\n',
++            '                           \" number of members in any class cannot\"\n',
++            '                           \" be less than n_splits=%d.\"\n',
++            '                           % (min_groups, self.n_splits)), Warning)\n',
++            '\n',
++            '        # pre-assign each sample to a test fold index using individual KFold\n',
++            '        # splitting strategies for each class so as to respect the balance of\n',
++            '        # classes\n',
++            '        # NOTE: Passing the data corresponding to ith class say X[y==class_i]\n',
++            '        # will break when the data is not 100% stratifiable for all classes.\n',
++            '        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold\n',
++            '        folds = [[] for _ in range(self.n_splits)]\n',
++            '        for i, count in enumerate(y_counts):\n',
++            '            idx_i = np.where(y_inversed == i)[0]\n',
++            '            if self.shuffle:\n',
++            '                rng.shuffle(idx_i)\n',
++            '            n_samples_i = len(idx_i)\n',
++            '            fold_sizes = np.full(self.n_splits, n_samples_i // self.n_splits, dtype=np.int)\n',
++            '            fold_sizes[:n_samples_i % self.n_splits] += 1\n',
++            '            current = 0\n',
++            '            for j in range(self.n_splits):\n',
++            '                start, stop = current, current + fold_sizes[j]\n',
++            '                folds[j].extend(idx_i[start:stop])\n',
++            '                current = stop\n',
++            '\n',
++            '        test_folds = np.zeros(n_samples, dtype=np.int)\n',
++            '        for j, fold_indices in enumerate(folds):\n',
++            '            test_folds[fold_indices] = j\n',
++            '\n',
++            '        return test_folds\n',
++            '    def _iter_test_masks(self, X, y=None, groups=None):\n',
++            '        test_folds = self._make_test_folds(X, y)\n',
++            '        for i in range(self.n_splits):\n',
++            '            yield test_folds == i\n'
++        ]
++        new_lines.extend(content)
++        i += 1
++        while i < len(lines) and 'def split(self, X, y, groups=None):' not in lines[i]:
++            i += 1
++        # Skip the original _make_test_folds and _iter_test_masks
++        # But since I'm skipping until 'def split', I'm skipping both.
++        continue
++    new_lines.append(line)
++    i += 1
++
++with open('sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(new_lines)
++lection/_split.py', 'w') as f:
++    f.writelines(new_lines)
++ds\n')
++        
++        while i < len(lines) and 'return test_folds' not in lines[i]:
++            i += 1
++        if i < len(lines) and 'return test_folds' in lines[i]:
++            new_lines.append(lines[i])
++            i += 1
++        continue
++    new_lines.append(line)
++    i += 1
++
++with open('sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(new_lines)
++           i += 1
++        if i < len(lines) and 'return test_folds' in lines[i]:
++            new_lines.append(lines[i])
++            i += 1
++        continue
++    new_lines.append(line)
++    i += 1
++
++with open('sklearn/model_selection/_split.py', 'w') as f:
++    f.writelines(new_lines)
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..9b6ff93b2
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,29 @@
++import numpy as np
++from sklearn.model_selection import StratifiedKFold
++
++RANDOM_SEED = 1
++
++samples_per_class = 10
++X = np.linspace(0, samples_per_class*2-1, samples_per_class * 2)
++y = np.concatenate((np.ones(samples_per_class), np.zeros(samples_per_class)), axis=0)
++
++print(X, '\n', y, '\n')
++
++print('\nshuffle = False\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=False, random_state=RANDOM_SEED)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: train {train_idx}, test {test_idx}")
++
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: train {train_idx}, test {test_idx}")
++
++RANDOM_SEED += 1
++print('\nshuffle = True, Random seed =', RANDOM_SEED, '\n')
++
++k_fold = StratifiedKFold(n_splits=10, shuffle=True, random_state=RANDOM_SEED)
++for fold_n, (train_idx, test_idx) in enumerate(k_fold.split(X, y)):
++    print(f"Fold {fold_n}: train {train_idx}, test {test_idx}")
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..d13b76a83 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -620,7 +620,7 @@ class StratifiedKFold(_BaseKFold):
+         super().__init__(n_splits, shuffle, random_state)
+ 
+     def _make_test_folds(self, X, y=None):
+-        rng = self.random_state
++        rng = check_random_state(self.random_state)
+         y = np.asarray(y)
+         type_of_target_y = type_of_target(y)
+         allowed_target_types = ('binary', 'multiclass')
+@@ -651,31 +651,29 @@ class StratifiedKFold(_BaseKFold):
+         # NOTE: Passing the data corresponding to ith class say X[y==class_i]
+         # will break when the data is not 100% stratifiable for all classes.
+         # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
+-        per_cls_cvs = [
+-            KFold(self.n_splits, shuffle=self.shuffle,
+-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
+-            for count in y_counts]
++        folds = [[] for _ in range(self.n_splits)]
++        for i, count in enumerate(y_counts):
++            idx_i = np.where(y_inversed == i)[0]
++            if self.shuffle:
++                rng.shuffle(idx_i)
++            n_samples_i = len(idx_i)
++            fold_sizes = np.full(self.n_splits, n_samples_i // self.n_splits, dtype=np.int)
++            fold_sizes[:n_samples_i % self.n_splits] += 1
++            current = 0
++            for j in range(self.n_splits):
++                start, stop = current, current + fold_sizes[j]
++                folds[j].extend(idx_i[start:stop])
++                current = stop
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+-        for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):
+-            for cls, (_, test_split) in zip(unique_y, per_cls_splits):
+-                cls_test_folds = test_folds[y == cls]
+-                # the test split can be too big because we used
+-                # KFold(...).split(X[:max(c, n_splits)]) when data is not 100%
+-                # stratifiable for all the classes
+-                # (we use a warning instead of raising an exception)
+-                # If this is the case, let's trim it:
+-                test_split = test_split[test_split < len(cls_test_folds)]
+-                cls_test_folds[test_split] = test_fold_indices
+-                test_folds[y == cls] = cls_test_folds
++        for j, fold_indices in enumerate(folds):
++            test_folds[fold_indices] = j
+ 
+         return test_folds
+-
+     def _iter_test_masks(self, X, y=None, groups=None):
+         test_folds = self._make_test_folds(X, y)
+         for i in range(self.n_splits):
+             yield test_folds == i
+-
+     def split(self, X, y, groups=None):
+         """Generate indices to split data into training and test set.
+ 
+@@ -704,6 +702,13 @@ class StratifiedKFold(_BaseKFold):
+         test : ndarray
+             The testing set indices for that split.
+ 
++        Notes
++        -----
++        Randomized CV splitters may return different results for each call of
++        split. You can make the results identical by setting ``random_state``
++        to an integer.
++        """
++        y = check_array(y, ensure_2d=False, dtype=None)
+         Notes
+         -----
+         Randomized CV splitters may return different results for each call of
+@@ -2251,3 +2256,11 @@ def _build_repr(self):
+         params[key] = value
+ 
+     return '%s(%s)' % (class_name, _pprint(params, offset=len(class_name)))
++er is deprecated, don't show it
++                continue
++        finally:
++            warnings.filters.pop(0)
++        params[key] = value
++
++    return '%s(%s)' % (class_name, _pprint(params, offset=len(class_name)))
++ offset=len(class_name)))

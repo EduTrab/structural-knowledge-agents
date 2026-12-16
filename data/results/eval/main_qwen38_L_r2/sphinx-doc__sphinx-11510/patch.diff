@@ -1,0 +1,77 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..f55618cd5 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+ 
++import docutils.io
+ from docutils import nodes
+ from docutils.parsers.rst import directives
+ from docutils.parsers.rst.directives.admonitions import BaseAdmonition
+@@ -13,7 +14,7 @@ from sphinx import addnodes
+ from sphinx.domains.changeset import VersionChange  # noqa: F401  # for compatibility
+ from sphinx.domains.std import StandardDomain
+ from sphinx.locale import _, __
+-from sphinx.util import docname_join, logging, url_re
++from sphinx.util import docname_join, logging, path, url_re
+ from sphinx.util.docutils import SphinxDirective
+ from sphinx.util.matching import Matcher, patfilter
+ from sphinx.util.nodes import explicit_title_re
+@@ -362,6 +363,32 @@ class Only(SphinxDirective):
+             memo.section_level = surrounding_section_level
+ 
+ 
++class _SphinxIncludeFileInput(docutils.io.FileInput):
++    """
++    A :class:`docutils.io.FileInput` for the ``.. include`` directive.
++
++    This reads the included file and emits the ``source-read`` event, so that
++    extensions connected to that event can modify the included content in the
++    same way they modify the content of regular documents.
++    """
++
++    _env: BuildEnvironment | None = None
++    _docname: str = ''
++
++    def read(self) -> str:
++        content = super().read()
++
++        env = _SphinxIncludeFileInput._env
++        if env is None:
++            # not in the context of a ``.. include`` directive
++            return content
++
++        # emit "source-read" event
++        arg = [content]
++        env.events.emit('source-read', _SphinxIncludeFileInput._docname, arg)
++        return arg[0]
++
++
+ class Include(BaseInclude, SphinxDirective):
+     """
+     Like the standard "Include" directive, but interprets absolute paths
+@@ -376,7 +403,21 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # Use a FileInput that emits the "source-read" event for the included
++        # file so that extensions can modify its content.
++        saved_class = docutils.io.FileInput
++        saved_env = _SphinxIncludeFileInput._env
++        saved_docname = _SphinxIncludeFileInput._docname
++        docutils.io.FileInput = _SphinxIncludeFileInput
++        _SphinxIncludeFileInput._env = self.env
++        _SphinxIncludeFileInput._docname = path.splitext(rel_filename)[0]
++        try:
++            return super().run()
++        finally:
++            docutils.io.FileInput = saved_class
++            _SphinxIncludeFileInput._env = saved_env
++            _SphinxIncludeFileInput._docname = saved_docname
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

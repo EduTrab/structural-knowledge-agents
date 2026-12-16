@@ -1,0 +1,31 @@
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 73c20334d0..0023e66ddd 100755
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -152,7 +152,25 @@ def __new__(cls, *args, **kwargs):
+                         'warn' or 'ignore'.'''))
+         if any(coords[dim:]):
+             raise ValueError('Nonzero coordinates cannot be removed.')
+-        if any(a.is_number and im(a) for a in coords):
++        # ``im(a)`` returns the imaginary part of ``a``.  When ``evaluate`` is
++        # ``False`` (e.g., inside ``with sympy.evaluate(False):``) the ``im``
++        # function is not automatically simplified.  Consequently ``im(Integer(1))``
++        # becomes the unevaluated expression ``im(1)`` which is truthy, causing the
++        # original check ``any(a.is_number and im(a))`` to raise a ``ValueError``
++        # even though the coordinate is real.  The intention is to forbid *non‑real*
++        # numeric coordinates, not to reject unevaluated symbolic expressions.
++        #
++        # ``a.is_real`` is ``True`` for all real numeric objects (including
++        # ``Integer``, ``Rational``, ``Float``) regardless of the ``evaluate`` flag,
++        # and ``False`` for objects that are explicitly imaginary (e.g. ``I`` or
++        # ``1 + I``).  For symbolic expressions where the real/imaginary nature is
++        # unknown, ``is_real`` is ``None``; such cases are allowed and will be
++        # handled later when the expression is simplified.
++        #
++        # Therefore we replace the original ``im``‑based check with a more robust
++        # test that only raises an error when a numeric coordinate is known to be
++        # non‑real.
++        if any(a.is_number and a.is_real is not True for a in coords):
+             raise ValueError('Imaginary coordinates are not permitted.')
+         if not all(isinstance(a, Expr) for a in coords):
+             raise TypeError('Coordinates must be valid SymPy expressions.')

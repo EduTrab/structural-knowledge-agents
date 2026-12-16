@@ -1,0 +1,36 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..d7f38578e 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -356,11 +356,29 @@ class MarkDecorator:
+ 
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
++    """Obtain the unpacked marks that are stored on an object.
++
++    For classes, this also includes marks from base classes in the MRO.
++    """
+     mark_list = getattr(obj, "pytestmark", [])
+     if not isinstance(mark_list, list):
+         mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++    
++    marks = list(normalize_mark_list(mark_list))
++    
++    # For classes, also get marks from base classes in the MRO.
++    # We iterate in MRO order and only add marks that haven't been seen yet.
++    if inspect.isclass(obj):
++        seen_names: Set[str] = {m.name for m in marks}
++        for base in obj.__mro__[1:]:  # Skip the class itself
++            base_marks = getattr(base, "pytestmark", [])
++            if base_marks:
++                for mark in normalize_mark_list(base_marks):
++                    if mark.name not in seen_names:
++                        marks.append(mark)
++                        seen_names.add(mark.name)
++    
++    return iter(marks)
+ 
+ 
+ def normalize_mark_list(

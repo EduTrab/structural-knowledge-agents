@@ -1,0 +1,28 @@
+diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py
+index 7f8eb128e1..ac3ba6bf70 100644
+--- a/django/db/models/fields/files.py
++++ b/django/db/models/fields/files.py
+@@ -436,12 +436,21 @@ class ImageField(FileField):
+         return name, path, args, kwargs
+ 
+     def contribute_to_class(self, cls, name, **kwargs):
++        """Connect update_dimension_fields to post_init only when needed.
++
++        The original implementation always attached the post_init signal for
++        every concrete ImageField.  When width_field and height_field
++        are not set, the handler does nothing but the signal dispatch still
++        incurs a noticeable overhead (as reported in the related PR).  To avoid
++        this unnecessary work we only connect the signal if the field actually
++        has a dimension field to update.  Abstract models remain excluded as
++        before.
++        """
+         super().contribute_to_class(cls, name, **kwargs)
+         # Attach update_dimension_fields so that dimension fields declared
+         # after their corresponding image field don't stay cleared by
+         # Model.__init__, see bug #11196.
+-        # Only run post-initialization dimension update on non-abstract models
+-        if not cls._meta.abstract:
++        if not cls._meta.abstract and (self.width_field or self.height_field):
+             signals.post_init.connect(self.update_dimension_fields, sender=cls)
+ 
+     def update_dimension_fields(self, instance, force=False, *args, **kwargs):

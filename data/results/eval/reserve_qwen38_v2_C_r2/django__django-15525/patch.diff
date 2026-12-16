@@ -1,0 +1,29 @@
+diff --git a/django/core/serializers/base.py b/django/core/serializers/base.py
+index da85cb4b92..d28e264d4b 100644
+--- a/django/core/serializers/base.py
++++ b/django/core/serializers/base.py
+@@ -336,7 +336,13 @@ def build_instance(Model, data, db):
+         and hasattr(default_manager, "get_by_natural_key")
+         and hasattr(Model, "natural_key")
+     ):
+-        natural_key = Model(**data).natural_key()
++        # Construct a temporary instance to call natural_key() on it.
++        obj = Model(**data)
++        # Set the database on the temporary instance so that any related
++        # fields accessed by natural_key() are looked up on the database
++        # being loaded into (db), not the default one.
++        obj._state.db = db
++        natural_key = obj.natural_key()
+         try:
+             data[Model._meta.pk.attname] = Model._meta.pk.to_python(
+                 default_manager.db_manager(db).get_by_natural_key(*natural_key).pk
+@@ -406,3 +412,9 @@ def deserialize_fk_value(field, field_value, using, handle_forward_references):
+             value = value.pk
+         return value
+     return model._meta.get_field(field_name).to_python(field_value)
++      # If this is a natural foreign key to an object that has a FK/O2O as
++        # the foreign key, use the FK value.
++        if model._meta.pk.remote_field:
++            value = value.pk
++        return value
++    return model._meta.get_field(field_name).to_python(field_value)

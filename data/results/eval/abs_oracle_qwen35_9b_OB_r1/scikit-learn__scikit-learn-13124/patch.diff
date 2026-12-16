@@ -1,0 +1,37 @@
+diff --git a/sklearn/model_selection/_split.py b/sklearn/model_selection/_split.py
+index 24394f869..b57f1d67e 100644
+--- a/sklearn/model_selection/_split.py
++++ b/sklearn/model_selection/_split.py
+@@ -650,11 +650,27 @@ class StratifiedKFold(_BaseKFold):
+         # classes
+         # NOTE: Passing the data corresponding to ith class say X[y==class_i]
+         # will break when the data is not 100% stratifiable for all classes.
+-        # So we pass np.zeroes(max(c, n_splits)) as data to the KFold
+-        per_cls_cvs = [
+-            KFold(self.n_splits, shuffle=self.shuffle,
+-                  random_state=rng).split(np.zeros(max(count, self.n_splits)))
+-            for count in y_counts]
++        # So we pass np.zeros(max(c, n_splits)) as data to the KFold
++        rng = check_random_state(self.random_state)
++        per_cls_cvs = []
++        for count in y_counts:
++            if self.shuffle:
++                indices = rng.permutation(count)
++            else:
++                indices = np.arange(count)
++            # KFold.split() returns indices relative to the input array
++            # If we shuffled the indices, we need to map them back to the original
++            # We need to pad the indices to ensure KFold.split() doesn't raise
++            # an error when n_splits > count
++            padded_indices = np.concatenate([indices, np.arange(count, max(count, self.n_splits))])
++            test_split = KFold(self.n_splits, shuffle=False,
++                               random_state=rng).split(padded_indices)
++            if self.shuffle:
++                # Map the test_split indices back to the original indices
++                test_split = [
++                    (train, padded_indices[test]) for train, test in test_split
++                ]
++            per_cls_cvs.append(test_split)
+ 
+         test_folds = np.zeros(n_samples, dtype=np.int)
+         for test_fold_indices, per_cls_splits in enumerate(zip(*per_cls_cvs)):

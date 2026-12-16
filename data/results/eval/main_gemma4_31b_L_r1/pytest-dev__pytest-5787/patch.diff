@@ -1,0 +1,168 @@
+diff --git a/src/_pytest/reports.py b/src/_pytest/reports.py
+index 4682d5b6e..a1accb1c8 100644
+--- a/src/_pytest/reports.py
++++ b/src/_pytest/reports.py
+@@ -10,7 +10,7 @@ from _pytest._code.code import ReprExceptionInfo
+ from _pytest._code.code import ReprFileLocation
+ from _pytest._code.code import ReprFuncArgs
+ from _pytest._code.code import ReprLocals
+-from _pytest._code.code import ReprTraceback
++from _pytest._code.code import ReprTraceback, ExceptionChainRepr
+ from _pytest._code.code import TerminalRepr
+ from _pytest.outcomes import skip
+ from _pytest.pathlib import Path
+@@ -161,12 +161,12 @@ class BaseReport:
+         Experimental method.
+         """
+ 
+-        def disassembled_report(rep):
+-            reprtraceback = rep.longrepr.reprtraceback.__dict__.copy()
+-            reprcrash = rep.longrepr.reprcrash.__dict__.copy()
++        def disassemble_exception(reprtraceback, reprcrash):
++            reprtraceback_dict = reprtraceback.__dict__.copy()
++            reprcrash_dict = reprcrash.__dict__.copy() if reprcrash else None
+ 
+             new_entries = []
+-            for entry in reprtraceback["reprentries"]:
++            for entry in reprtraceback_dict["reprentries"]:
+                 entry_data = {
+                     "type": type(entry).__name__,
+                     "data": entry.__dict__.copy(),
+@@ -176,12 +176,11 @@ class BaseReport:
+                         entry_data["data"][key] = value.__dict__.copy()
+                 new_entries.append(entry_data)
+ 
+-            reprtraceback["reprentries"] = new_entries
++            reprtraceback_dict["reprentries"] = new_entries
+ 
+             return {
+-                "reprcrash": reprcrash,
+-                "reprtraceback": reprtraceback,
+-                "sections": rep.longrepr.sections,
++                "reprcrash": reprcrash_dict,
++                "reprtraceback": reprtraceback_dict,
+             }
+ 
+         d = self.__dict__.copy()
+@@ -189,7 +188,14 @@ class BaseReport:
+             if hasattr(self.longrepr, "reprtraceback") and hasattr(
+                 self.longrepr, "reprcrash"
+             ):
+-                d["longrepr"] = disassembled_report(self)
++                res = disassemble_exception(self.longrepr.reprtraceback, self.longrepr.reprcrash)
++                res["sections"] = getattr(self.longrepr, "sections", [])
++                if hasattr(self.longrepr, "chain"):
++                    res["chain"] = [
++                        (disassemble_exception(rt, rc), desc)
++                        for rt, rc, desc in self.longrepr.chain
++                    ]
++                d["longrepr"] = res
+             else:
+                 d["longrepr"] = str(self.longrepr)
+         else:
+@@ -198,9 +204,10 @@ class BaseReport:
+             if isinstance(d[name], (py.path.local, Path)):
+                 d[name] = str(d[name])
+             elif name == "result":
+-                d[name] = None  # for now
+-        return d
++                # Result is handled in TestReport and CollectReport
++                pass
+ 
++        return d
+     @classmethod
+     def _from_json(cls, reportdict):
+         """
+@@ -216,44 +223,54 @@ class BaseReport:
+                 "reprcrash" in reportdict["longrepr"]
+                 and "reprtraceback" in reportdict["longrepr"]
+             ):
+-
+-                reprtraceback = reportdict["longrepr"]["reprtraceback"]
+-                reprcrash = reportdict["longrepr"]["reprcrash"]
+-
+-                unserialized_entries = []
+-                reprentry = None
+-                for entry_data in reprtraceback["reprentries"]:
+-                    data = entry_data["data"]
+-                    entry_type = entry_data["type"]
+-                    if entry_type == "ReprEntry":
+-                        reprfuncargs = None
+-                        reprfileloc = None
+-                        reprlocals = None
+-                        if data["reprfuncargs"]:
+-                            reprfuncargs = ReprFuncArgs(**data["reprfuncargs"])
+-                        if data["reprfileloc"]:
+-                            reprfileloc = ReprFileLocation(**data["reprfileloc"])
+-                        if data["reprlocals"]:
+-                            reprlocals = ReprLocals(data["reprlocals"]["lines"])
+-
+-                        reprentry = ReprEntry(
+-                            lines=data["lines"],
+-                            reprfuncargs=reprfuncargs,
+-                            reprlocals=reprlocals,
+-                            filelocrepr=reprfileloc,
+-                            style=data["style"],
+-                        )
+-                    elif entry_type == "ReprEntryNative":
+-                        reprentry = ReprEntryNative(data["lines"])
+-                    else:
+-                        _report_unserialization_failure(entry_type, cls, reportdict)
+-                    unserialized_entries.append(reprentry)
+-                reprtraceback["reprentries"] = unserialized_entries
+-
+-                exception_info = ReprExceptionInfo(
+-                    reprtraceback=ReprTraceback(**reprtraceback),
+-                    reprcrash=ReprFileLocation(**reprcrash),
+-                )
++                def unserialize_exception(data):
++                    reprtraceback_dict = data["reprtraceback"]
++                    reprcrash_dict = data["reprcrash"]
++
++                    unserialized_entries = []
++                    for entry_data in reprtraceback_dict["reprentries"]:
++                        entry_type = entry_data["type"]
++                        data_entry = entry_data["data"]
++                        if entry_type == "ReprEntry":
++                            reprfuncargs = None
++                            reprfileloc = None
++                            reprlocals = None
++                            if data_entry["reprfuncargs"]:
++                                reprfuncargs = ReprFuncArgs(**data_entry["reprfuncargs"])
++                            if data_entry["reprfileloc"]:
++                                reprfileloc = ReprFileLocation(**data_entry["reprfileloc"])
++                            if data_entry["reprlocals"]:
++                                reprlocals = ReprLocals(data_entry["reprlocals"]["lines"])
++
++                            reprentry = ReprEntry(
++                                lines=data_entry["lines"],
++                                reprfuncargs=reprfuncargs,
++                                reprlocals=reprlocals,
++                                filelocrepr=reprfileloc,
++                                style=data_entry["style"],
++                            )
++                        elif entry_type == "ReprEntryNative":
++                            reprentry = ReprEntryNative(data_entry["lines"])
++                        else:
++                            _report_unserialization_failure(entry_type, cls, reportdict)
++                        unserialized_entries.append(reprentry)
++                    
++                    reprtraceback_dict["reprentries"] = unserialized_entries
++                    
++                    rt = ReprTraceback(**reprtraceback_dict)
++                    rc = ReprFileLocation(**reprcrash_dict) if reprcrash_dict else None
++                    return rt, rc
++
++                rt, rc = unserialize_exception(reportdict["longrepr"])
++                
++                if "chain" in reportdict["longrepr"]:
++                    chain = []
++                    for exc_data, desc in reportdict["longrepr"]["chain"]:
++                        chain.append((*unserialize_exception(exc_data), desc))
++                    
++                    exception_info = ExceptionChainRepr(chain)
++                else:
++                    exception_info = ReprExceptionInfo(reprtraceback=rt, reprcrash=rc)
+ 
+                 for section in reportdict["longrepr"]["sections"]:
+                     exception_info.addsection(*section)

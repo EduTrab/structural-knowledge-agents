@@ -1,0 +1,38 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..797678a7e 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,15 +520,29 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # Calculate total number of parameters
++    total_params = (len(args.posonlyargs) if hasattr(args, "posonlyargs") else 0) + len(args.args)
++
++    # Process positional-only arguments
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
++        for i, arg in enumerate(args.posonlyargs):  # type: ignore
++            # Positional-only arguments can have defaults
++            # Defaults are applied from the right (last N parameters)
++            pos_from_right = total_params - i - 1
++            if pos_from_right < len(args.defaults):
++                default = ast_unparse(args.defaults[len(args.defaults) - pos_from_right - 1])
++            else:
++                default = Parameter.empty
+             annotation = ast_unparse(arg.annotation) or Parameter.empty
+             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
++                                    default=default, annotation=annotation))
+ 
++    # Process regular positional-or-keyword arguments
+     for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++        # Defaults are applied from the right (last N parameters)
++        pos_from_right = total_params - len(args.posonlyargs) - i - 1
++        if pos_from_right < len(args.defaults):
++            default = ast_unparse(args.defaults[len(args.defaults) - pos_from_right - 1])
+         else:
+             default = Parameter.empty
+ 

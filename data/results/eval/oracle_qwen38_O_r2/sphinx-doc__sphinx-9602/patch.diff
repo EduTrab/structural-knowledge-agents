@@ -1,0 +1,46 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..598e6e99d 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -15,7 +15,7 @@ import sys
+ import typing
+ import warnings
+ from inspect import Parameter
+-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Type, cast
++from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Type, cast
+ 
+ from docutils import nodes
+ from docutils.nodes import Element, Node
+@@ -109,6 +109,8 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
++    literal_values: Set[nodes.Text] = set()
++
+     def unparse(node: ast.AST) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+             return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
+@@ -123,7 +125,13 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+             if node.value is Ellipsis:
+                 return [addnodes.desc_sig_punctuation('', "...")]
+             else:
+-                return [nodes.Text(node.value)]
++                value = nodes.Text(str(node.value))
++                if node.value is not None:
++                    # ``None`` is a type alias and should be linked as a
++                    # reference; other constant values (e.g. literal values
++                    # inside ``typing.Literal[...]``) are not references.
++                    literal_values.add(value)
++                return [value]
+         elif isinstance(node, ast.Expr):
+             return unparse(node.value)
+         elif isinstance(node, ast.Index):
+@@ -179,7 +187,7 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         tree = ast_parse(annotation)
+         result = unparse(tree)
+         for i, node in enumerate(result):
+-            if isinstance(node, nodes.Text) and node.strip():
++            if isinstance(node, nodes.Text) and node.strip() and node not in literal_values:
+                 result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:

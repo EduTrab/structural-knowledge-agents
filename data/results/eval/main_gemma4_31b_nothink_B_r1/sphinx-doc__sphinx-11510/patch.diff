@@ -1,0 +1,171 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..767655108 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -369,15 +369,58 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+-        self.arguments[0] = filename
+-        self.env.note_included(filename)
+-        return super().run()
++        
++        # Read original content
++        try:
++            with open(filename, 'r', encoding=self.env.config.source_encoding) as f:
++                original_content = f.read()
++        except OSError:
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
+ 
++        # Get docname by removing suffixes
++        docname = rel_filename
++        for suffix in self.config.source_suffix:
++            if docname.endswith(suffix):
++                docname = docname.removesuffix(suffix)
++                break
++        
++        # Emit source-read event
++        arg = [original_content]
++        self.env.app.events.emit('source-read', docname, arg)
++        modified_content = arg[0]
++
++        if modified_content == original_content:
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++        
++        # Content was modified. Write to file temporarily.
++        import os
++        backup_filename = filename + '.bak'
++        try:
++            # Backup original file
++            with open(filename, 'rb') as src, open(backup_filename, 'wb') as dst:
++                dst.write(src.read())
++            
++            # Write modified content
++            with open(filename, 'w', encoding=self.env.config.source_encoding) as f:
++                f.write(modified_content)
++            
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++        finally:
++            # Restore original file
++            if os.path.exists(backup_filename):
++                with open(backup_filename, 'rb') as src, open(filename, 'wb') as dst:
++                    dst.write(src.read())
++                os.remove(backup_filename)
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+, TocTree)
+@@ -398,6 +441,14 @@ def setup(app: Sphinx) -> dict[str, Any]:
+     # new standard name when default-domain with "class" is in effect
+     directives.register_directive('rst-class', Class)
+ 
++    return {
++        'version': 'builtin',
++        'parallel_read_safe': True,
++        'parallel_write_safe': True,
++    }
++ct
++    directives.register_directive('rst-class', Class)
++
+     return {
+         'version': 'builtin',
+         'parallel_read_safe': True,
+      # Emit source-read event
++        print(f"DEBUG: Include.run emitting source-read for {docname}")
++        arg = [original_content]
++        self.env.app.events.emit('source-read', docname, arg)
++        modified_content = arg[0]
++
++        if modified_content == original_content:
++            print(f"DEBUG: No change for {docname}")
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++        
++        print(f"DEBUG: Content changed for {docname}")
++        # Content was modified. Write to file temporarily.
++        import os
++        backup_filename = filename + '.bak'
++        try:
++            # Backup original file
++            with open(filename, 'rb') as src, open(backup_filename, 'wb') as dst:
++                dst.write(src.read())
++            
++            # Write modified content
++            with open(filename, 'w', encoding=self.env.config.source_encoding) as f:
++                f.write(modified_content)
++            
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++        finally:
++            # Restore original file
++            if os.path.exists(backup_filename):
++                with open(backup_filename, 'rb') as src, open(filename, 'wb') as dst:
++                    dst.write(src.read())
++                os.remove(backup_filename)
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        
++        # Read original content
++        try:
++            with open(filename, 'r', encoding=self.env.config.source_encoding) as f:
++                original_content = f.read()
++        except OSError:
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++
++        # Get docname by removing suffixes
++        docname = rel_filename
++        for suffix in self.config.source_suffix:
++            if docname.endswith(suffix):
++                docname = docname.removesuffix(suffix)
++                break
++        
++        # Emit source-read event
++        arg = [original_content]
++        self.env.app.events.emit('source-read', docname, arg)
++        modified_content = arg[0]
++
++        if modified_content == original_content:
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++        
++        # Content was modified. Write to file temporarily.
++        import os
++        backup_filename = filename + '.bak'
++        try:
++            # Backup original file
++            with open(filename, 'rb') as src, open(backup_filename, 'wb') as dst:
++                dst.write(src.read())
++            
++            # Write modified content
++            with open(filename, 'w', encoding=self.env.config.source_encoding) as f:
++                f.write(modified_content)
++            
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++        finally:
++            # Restore original file
++            if os.path.exists(backup_filename):
++                with open(backup_filename, 'rb') as src, open(filename, 'wb') as dst:
++                    dst.write(src.read())
++                os.remove(backup_filename)
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+         return super().run()

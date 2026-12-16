@@ -1,0 +1,84 @@
+diff --git a/sympy/polys/monomials.py b/sympy/polys/monomials.py
+index 0e84403307..5259494e37 100755
+--- a/sympy/polys/monomials.py
++++ b/sympy/polys/monomials.py
+@@ -111,37 +111,48 @@ def itermonomials(variables, max_degrees, min_degrees=None):
+             min_degree = min_degrees
+         total_degree = True
+     if total_degree:
+-        if min_degree > max_degree:
+-            return
+-        if not variables or max_degree == 0:
+-            yield S.One
+-            return
+-        # Force to list in case of passed tuple or other incompatible collection
+-        variables = list(variables) + [S.One]
+-        if all(variable.is_commutative for variable in variables):
+-            monomials_list_comm = []
+-            for item in combinations_with_replacement(variables, max_degree):
+-                powers = dict()
+-                for variable in variables:
+-                    powers[variable] = 0
+-                for variable in item:
+-                    if variable != 1:
+-                        powers[variable] += 1
+-                if max(powers.values()) >= min_degree:
+-                    monomials_list_comm.append(Mul(*item))
+-            yield from set(monomials_list_comm)
+-        else:
+-            monomials_list_non_comm = []
+-            for item in product(variables, repeat=max_degree):
+-                powers = dict()
+-                for variable in variables:
+-                    powers[variable] = 0
+-                for variable in item:
+-                    if variable != 1:
+-                        powers[variable] += 1
+-                if max(powers.values()) >= min_degree:
+-                    monomials_list_non_comm.append(Mul(*item))
+-            yield from set(monomials_list_non_comm)
++            # ``variables`` may be any iterable; ensure we have a concrete list
++            # and add the sentinel ``S.One`` used for the constant term.
++            variables = list(variables) + [S.One]
++
++            # ``total_degree`` mode should return **all** monomials whose total
++            # degree ``d`` satisfies ``min_degree <= d <= max_degree``.  The old
++            # implementation mistakenly generated only monomials of *exactly*
++            # ``max_degree`` and then filtered on ``max(powers.values())``—the
++            # maximum exponent of any variable—which caused mixed-degree
++            # monomials such as ``x1*x2**2`` to be omitted when ``min_degree``
++            # equaled ``max_degree``.  The correct behaviour is to iterate over
++            # each admissible total degree and collect monomials of that degree.
++
++            # Helper to build monomials for a given degree ``d``.
++            def _monomials_of_degree(d, commutative):
++                if d == 0:
++                    # The only monomial of degree 0 is the multiplicative unit.
++                    return {S.One}
++                result = set()
++                if commutative:
++                    iterator = combinations_with_replacement(variables, d)
++                else:
++                    iterator = product(variables, repeat=d)
++                for item in iterator:
++                    # Count total degree (sum of exponents). ``S.One`` is the
++                    # placeholder for the constant term and should not contribute
++                    # to the degree count.
++                    total = sum(1 for v in item if v != 1)
++                    if total == d:
++                        result.add(Mul(*item))
++                return result
++
++            # Determine if all variables are commutative (including the added
++            # ``S.One`` which is trivially commutative).
++            commutative = all(variable.is_commutative for variable in variables)
++
++            # Accumulate monomials for each degree in the allowed range.
++            monomials_set = set()
++            for d in range(min_degree, max_degree + 1):
++                monomials_set.update(_monomials_of_degree(d, commutative))
++            # Yield the unique monomials.
++            yield from monomials_set
+     else:
+         if any(min_degrees[i] > max_degrees[i] for i in range(n)):
+             raise ValueError('min_degrees[i] must be <= max_degrees[i] for all i')

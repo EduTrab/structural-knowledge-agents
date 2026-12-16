@@ -1,0 +1,30 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..642b370c8 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -245,13 +245,24 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+         world_arrays_new = []
++        # When a world axis is dropped (because its corresponding pixel axis has
++        # been sliced to a fixed integer), we need to supply a placeholder world
++        # value for the underlying `world_to_pixel` call.  Previously the code
++        # used `1.` as this placeholder.  That works when the dropped axis is
++        # independent, but for WCS instances where axes are coupled via the `PC`
++        # matrix (as in the reported issue) the non\u2011zero value propagates through
++        # the linear transformation and results in an erroneous large offset for
++        # the remaining axes.  Using `0.` correctly represents the world value
++        # at the reference pixel of the dropped axis; the slice offset is later
++        # subtracted from the pixel result, so this change does not affect the
++        # intended slicing behaviour while fixing the coupling bug.
+         iworld_curr = -1
+         for iworld in range(self._wcs.world_n_dim):
+             if iworld in self._world_keep:
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(0.)
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

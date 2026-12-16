@@ -1,0 +1,72 @@
+diff --git a/doc/whats_new/v1.3.rst b/doc/whats_new/v1.3.rst
+index 08ebf4abc..2b592f06a 100644
+--- a/doc/whats_new/v1.3.rst
++++ b/doc/whats_new/v1.3.rst
+@@ -76,6 +76,15 @@ Changes impacting all modules
+   by :user:`John Pangas <jpangas>`, :user:`Rahil Parikh <rprkh>` ,
+   and :user:`Alex Buzenet <albuzenet>`.
+ 
++- |Enhancement| When the output container is configured to `"pandas"` via
++  :meth:`~base.BaseEstimator.set_output`, the dtypes of the input
++  `pandas.DataFrame` are now preserved by transformers that do not modify the
++  input values. For example, categorical and `float16` columns selected by
++  :class:`feature_selection.SelectKBest` keep their original dtype in the
++  `pandas.DataFrame` output.
++
++  :pr:`25440` by :user:`Joris van den Bogaert <Jorjvdb>`.
++
+ Changelog
+ ---------
+ 
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6a..467fd75df 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -127,11 +127,46 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         return data_to_wrap
+ 
+     # dense_config == "pandas"
+-    return _wrap_in_pandas_container(
++    data_out = _wrap_in_pandas_container(
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
+     )
++    return _preserve_dtypes(data_out, original_input)
++
++
++def _preserve_dtypes(data_out, original_input):
++    """Preserve the dtypes of ``original_input`` in the wrapped output.
++
++    When a transformer that does not modify the input values (e.g. a feature
++    selector) returns a dense array, the dtype information carried by the
++    original pandas ``DataFrame`` input is lost. This helper casts the columns
++    of ``data_out`` back to the dtype of the matching column of
++    ``original_input`` so that such information (e.g. categorical or
++    ``float16`` dtypes) is preserved in the pandas output.
++
++    Columns of ``data_out`` whose name does not appear in ``original_input``
++    (or for which the cast fails) are left unchanged.
++    """
++    pd = check_pandas_support("Setting output container to 'pandas'")
++
++    if not (
++        isinstance(data_out, pd.DataFrame)
++        and isinstance(original_input, pd.DataFrame)
++    ):
++        return data_out
++
++    original_dtypes = original_input.dtypes
++    for column in data_out.columns:
++        if column in original_dtypes.index:
++            target_dtype = original_dtypes[column]
++            try:
++                data_out[column] = data_out[column].astype(target_dtype)
++            except (TypeError, ValueError):
++                # The cast is not possible (e.g. incompatible categorical
++                # categories); leave the column with its default dtype.
++                pass
++    return data_out
+ 
+ 
+ def _wrap_method_output(f, method):

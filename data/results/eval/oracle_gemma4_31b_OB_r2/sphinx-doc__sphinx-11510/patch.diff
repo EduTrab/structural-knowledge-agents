@@ -1,0 +1,60 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..3670bfcc3 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,4 +1,6 @@
+ from __future__ import annotations
++import os
++import tempfile
+ 
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+@@ -369,15 +371,44 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+ 
++        # Read the content to apply source-read event
++        try:
++            with open(filename, 'r', encoding='utf-8') as f:
++                content = f.read()
++        except OSError:
++            # Fallback to super().run() if file not found
++            return super().run()
++
++        # Determine docname for the event
++        docname = rel_filename
++        for suffix in self.config.source_suffix:
++            if docname.endswith(suffix):
++                docname = docname.removesuffix(suffix)
++                break
++
++        # Emit source-read event
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        processed_content = arg[0]
++
++        # Use a temporary file to let BaseInclude.run() process the modified content
++        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', delete=False) as tf:
++            tf.write(processed_content)
++            temp_name = tf.name
++
++        try:
++            self.arguments[0] = temp_name
++            return super().run()
++        finally:
++            if os.path.exists(temp_name):
++                os.remove(temp_name)
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+, TocTree)

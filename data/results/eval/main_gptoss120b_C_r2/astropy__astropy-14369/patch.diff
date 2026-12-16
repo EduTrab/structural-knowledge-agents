@@ -1,0 +1,61 @@
+diff --git a/astropy/io/ascii/cds.py b/astropy/io/ascii/cds.py
+index 7a83fc39b..563feafd9 100644
+--- a/astropy/io/ascii/cds.py
++++ b/astropy/io/ascii/cds.py
+@@ -16,6 +16,37 @@ import re
+ from contextlib import suppress
+ 
+ from astropy.units import Unit
++def _parse_cds_unit(unit_str):
++    """Parse a CDS unit string respecting left‑to‑right division.
+++
+++    Handles optional power‑of‑ten prefix (e.g. ``10+3``) and then applies
+++    sequential divisions as specified by the CDS standard.
+++    """
++    parts = unit_str.split('/')
++    if not parts:
++        return Unit(1)
++    first = parts[0]
++    factor = 1.0
++    import re as _re
++    m = _re.match(r'^(?P<prefix>\d+[+\-]\d+)(?P<rest>.*)$', first)
++    if m:
++        prefix = m.group('prefix')
++        rest = m.group('rest')
++        if '+' in prefix:
++            exp = int(prefix.split('+')[1])
++        else:
++            exp = -int(prefix.split('-')[1])
++        factor = 10 ** exp
++        first_unit = rest
++    else:
++        first_unit = first
++    result = factor * Unit(1)
++    if first_unit:
++        result *= Unit(first_unit)
++    for part in parts[1:]:
++        if part:
++            result /= Unit(part)
++    return result
+ 
+ from . import core, fixedwidth
+ 
+@@ -126,13 +157,13 @@ class CdsHeader(core.BaseHeader):
+                 col.start = int(
+                     re.sub(r'[-\s]', '', match.group('start') or match.group('end'))) - 1  # fmt: skip
+                 col.end = int(match.group("end"))
+-                unit = match.group("units")
+-                if unit == "---":
+-                    col.unit = None  # "---" is the marker for no unit in CDS/MRT table
++                unit_str = match.group("units")
++                if unit_str == "---":
++                    col.unit = None  # marker for no unit in CDS/MRT table
+                 else:
+-                    col.unit = Unit(unit, format="cds", parse_strict="warn")
+-                col.description = (match.group("descr") or "").strip()
++                    col.unit = _parse_cds_unit(unit_str)
+                 col.raw_type = match.group("format")
++                col.description = (match.group("descr") or "").strip()
+                 col.type = self.get_col_type(col)
+ 
+                 match = re.match(

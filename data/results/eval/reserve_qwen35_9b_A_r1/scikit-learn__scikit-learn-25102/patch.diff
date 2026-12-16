@@ -1,0 +1,245 @@
+diff --git a/sklearn/compose/_column_transformer.py b/sklearn/compose/_column_transformer.py
+index 5f76c2cc9..da3a70e58 100644
+--- a/sklearn/compose/_column_transformer.py
++++ b/sklearn/compose/_column_transformer.py
+@@ -271,7 +271,7 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):
+         except (TypeError, ValueError):
+             self.transformers = value
+ 
+-    def set_output(self, *, transform=None):
++    def set_output(self, *, transform=None, dtypes=None):
+         """Set the output container when `"transform"` and `"fit_transform"` are called.
+ 
+         Calling `set_output` will set the output of all estimators in `transformers`
+@@ -286,12 +286,20 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):
+             - `"pandas"`: DataFrame output
+             - `None`: Transform configuration is unchanged
+ 
++        dtypes : dict, callable, or None, default=None
++            Configure dtype preservation for DataFrame output.
++
++            - `None`: No dtype preservation (default behavior)
++            - `dict`: A dict mapping column names to dtypes.
++            - `callable`: A callable that returns a dict mapping column names to
++              dtypes. The callable receives the original input as an argument.
++
+         Returns
+         -------
+         self : estimator instance
+             Estimator instance.
+         """
+-        super().set_output(transform=transform)
++        super().set_output(transform=transform, dtypes=dtypes)
+         transformers = (
+             trans
+             for _, trans, _ in chain(
+@@ -300,7 +308,7 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):
+             if trans not in {"passthrough", "drop"}
+         )
+         for trans in transformers:
+-            _safe_set_output(trans, transform=transform)
++            _safe_set_output(trans, transform=transform, dtypes=dtypes)
+ 
+         return self
+ 
+diff --git a/sklearn/pipeline.py b/sklearn/pipeline.py
+index 94d9465d7..5a050fb29 100644
+--- a/sklearn/pipeline.py
++++ b/sklearn/pipeline.py
+@@ -154,7 +154,7 @@ class Pipeline(_BaseComposition):
+         self.memory = memory
+         self.verbose = verbose
+ 
+-    def set_output(self, *, transform=None):
++    def set_output(self, *, transform=None, dtypes=None):
+         """Set the output container when `"transform"` and `"fit_transform"` are called.
+ 
+         Calling `set_output` will set the output of all estimators in `steps`.
+@@ -168,13 +168,21 @@ class Pipeline(_BaseComposition):
+             - `"pandas"`: DataFrame output
+             - `None`: Transform configuration is unchanged
+ 
++        dtypes : dict, callable, or None, default=None
++            Configure dtype preservation for DataFrame output.
++
++            - `None`: No dtype preservation (default behavior)
++            - `dict`: A dict mapping column names to dtypes.
++            - `callable`: A callable that returns a dict mapping column names to
++              dtypes. The callable receives the original input as an argument.
++
+         Returns
+         -------
+         self : estimator instance
+             Estimator instance.
+         """
+         for _, _, step in self._iter():
+-            _safe_set_output(step, transform=transform)
++            _safe_set_output(step, transform=transform, dtypes=dtypes)
+         return self
+ 
+     def get_params(self, deep=True):
+diff --git a/sklearn/preprocessing/_function_transformer.py b/sklearn/preprocessing/_function_transformer.py
+index a4f5448a0..7bdef80a3 100644
+--- a/sklearn/preprocessing/_function_transformer.py
++++ b/sklearn/preprocessing/_function_transformer.py
+@@ -316,7 +316,7 @@ class FunctionTransformer(TransformerMixin, BaseEstimator):
+     def _more_tags(self):
+         return {"no_validation": not self.validate, "stateless": True}
+ 
+-    def set_output(self, *, transform=None):
++    def set_output(self, *, transform=None, dtypes=None):
+         """Set output container.
+ 
+         See :ref:`sphx_glr_auto_examples_miscellaneous_plot_set_output.py`
+@@ -331,13 +331,21 @@ class FunctionTransformer(TransformerMixin, BaseEstimator):
+             - `"pandas"`: DataFrame output
+             - `None`: Transform configuration is unchanged
+ 
++        dtypes : dict, callable, or None, default=None
++            Configure dtype preservation for DataFrame output.
++
++            - `None`: No dtype preservation (default behavior)
++            - `dict`: A dict mapping column names to dtypes.
++            - `callable`: A callable that returns a dict mapping column names to
++              dtypes. The callable receives the original input as an argument.
++
+         Returns
+         -------
+         self : estimator instance
+             Estimator instance.
+         """
+         if hasattr(super(), "set_output"):
+-            return super().set_output(transform=transform)
++            return super().set_output(transform=transform, dtypes=dtypes)
+ 
+         if transform == "pandas" and self.feature_names_out is None:
+             warnings.warn(
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6a..26f0c6211 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -12,6 +12,8 @@ def _wrap_in_pandas_container(
+     *,
+     columns,
+     index=None,
++    dtypes=None,
++    original_input=None,
+ ):
+     """Create a Pandas DataFrame.
+ 
+@@ -36,6 +38,15 @@ def _wrap_in_pandas_container(
+     index : array-like, default=None
+         Index for data.
+ 
++    dtypes : dict, callable, or None, default=None
++        If dict, a dict of column names to dtypes. If callable, a callable that
++        returns a dict of column names to dtypes. If `None`, dtypes are not
++        preserved.
++
++    original_input : {ndarray, dataframe}, default=None
++        The original input data. Used by the `dtypes` callable to determine
++        the dtypes.
++
+     Returns
+     -------
+     dataframe : DataFrame
+@@ -57,9 +68,22 @@ def _wrap_in_pandas_container(
+             data_to_wrap.columns = columns
+         if index is not None:
+             data_to_wrap.index = index
++        if dtypes is not None:
++            if callable(dtypes):
++                dtypes = dtypes(original_input)
++            # Filter dtypes to only include columns that exist in the dataframe
++            dtypes = {col: dtype for col, dtype in dtypes.items() if col in data_to_wrap.columns}
++            data_to_wrap = data_to_wrap.astype(dtypes)
+         return data_to_wrap
+ 
+-    return pd.DataFrame(data_to_wrap, index=index, columns=columns)
++    df = pd.DataFrame(data_to_wrap, index=index, columns=columns)
++    if dtypes is not None:
++        if callable(dtypes):
++            dtypes = dtypes(original_input)
++        # Filter dtypes to only include columns that exist in the dataframe
++        dtypes = {col: dtype for col, dtype in dtypes.items() if col in df.columns}
++        df = df.astype(dtypes)
++    return df
+ 
+ 
+ def _get_output_config(method, estimator=None):
+@@ -131,6 +155,8 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
++        dtypes=getattr(estimator, "_sklearn_output_config", {}).get("dtypes", None),
++        original_input=original_input,
+     )
+ 
+ 
+@@ -208,7 +234,7 @@ class _SetOutputMixin:
+             setattr(cls, method, wrapped_method)
+ 
+     @available_if(_auto_wrap_is_configured)
+-    def set_output(self, *, transform=None):
++    def set_output(self, *, transform=None, dtypes=None):
+         """Set output container.
+ 
+         See :ref:`sphx_glr_auto_examples_miscellaneous_plot_set_output.py`
+@@ -223,22 +249,32 @@ class _SetOutputMixin:
+             - `"pandas"`: DataFrame output
+             - `None`: Transform configuration is unchanged
+ 
++        dtypes : dict, callable, or None, default=None
++            Configure dtype preservation for DataFrame output.
++
++            - `None`: No dtype preservation (default behavior)
++            - `dict`: A dict mapping column names to dtypes.
++            - `callable`: A callable that returns a dict mapping column names to
++              dtypes. The callable receives the original input as an argument.
++
+         Returns
+         -------
+         self : estimator instance
+             Estimator instance.
+         """
+-        if transform is None:
++        if transform is None and dtypes is None:
+             return self
+ 
+         if not hasattr(self, "_sklearn_output_config"):
+             self._sklearn_output_config = {}
+ 
+         self._sklearn_output_config["transform"] = transform
++        if dtypes is not None:
++            self._sklearn_output_config["dtypes"] = dtypes
+         return self
+ 
+ 
+-def _safe_set_output(estimator, *, transform=None):
++def _safe_set_output(estimator, *, transform=None, dtypes=None):
+     """Safely call estimator.set_output and error if it not available.
+ 
+     This is used by meta-estimators to set the output for child estimators.
+@@ -256,6 +292,16 @@ def _safe_set_output(estimator, *, transform=None):
+ 
+         If `None`, this operation is a no-op.
+ 
++    dtypes : dict, callable, or None, default=None
++        Configure dtype preservation for DataFrame output.
++
++        - `None`: No dtype preservation (default behavior)
++        - `dict`: A dict mapping column names to dtypes.
++        - `callable`: A callable that returns a dict mapping column names to
++          dtypes. The callable receives the original input as an argument.
++
++        If `None`, this operation is a no-op.
++
+     Returns
+     -------
+     estimator : estimator instance
+@@ -276,4 +322,4 @@ def _safe_set_output(estimator, *, transform=None):
+             f"Unable to configure output for {estimator} because `set_output` "
+             "is not available."
+         )
+-    return estimator.set_output(transform=transform)
++    return estimator.set_output(transform=transform, dtypes=dtypes)

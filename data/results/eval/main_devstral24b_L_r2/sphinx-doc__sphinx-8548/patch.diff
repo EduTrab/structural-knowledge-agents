@@ -1,0 +1,44 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..6e8eee410 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -597,12 +597,36 @@ class Documenter:
+         if self.analyzer:
+             attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
+-                key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
+-                if key in attr_docs:
++                # Check the current class and all base classes for the attribute docstring
++                found_key = None
++                if inspect.isclass(self.parent):
++                    # Check all classes in the MRO to find the attribute docstring
++                    for cls in self.parent.__mro__:
++                        # Get the module and qualified name for this class
++                        try:
++                            cls_module = safe_getattr(cls, '__module__', None)
++                            cls_qualname = safe_getattr(cls, '__qualname__', None)
++                            if cls_module and cls_qualname:
++                                # Construct the namespace for this class
++                                cls_namespace = f"{cls_module}.{cls_qualname}"
++                                key = (cls_namespace, self.objpath[-1])
++                                if key in attr_docs:
++                                    found_key = key
++                                    break
++                        except (AttributeError, TypeError):
++                            pass
++                
++                # If not found in base classes, check the current class
++                if found_key is None:
++                    key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
++                    if key in attr_docs:
++                        found_key = key
++                
++                if found_key is not None:
+                     no_docstring = True
+                     # make a copy of docstring for attributes to avoid cache
+                     # the change of autodoc-process-docstring event.
+-                    docstrings = [list(attr_docs[key])]
++                    docstrings = [list(attr_docs[found_key])]
+ 
+                     for i, line in enumerate(self.process_doc(docstrings)):
+                         self.add_line(line, sourcename, i)

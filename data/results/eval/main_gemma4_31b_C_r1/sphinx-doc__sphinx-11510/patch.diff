@@ -1,0 +1,54 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..308c49255 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,4 +1,5 @@
+ from __future__ import annotations
++import os
+ 
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+@@ -369,16 +370,37 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
+-            # docutils "standard" includes, do not do path processing
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+-
+-
++        try:
++            with open(filename, 'r', encoding=self.config.source_encoding or 'utf-8') as f:
++                content_text = f.read()
++        except OSError:
++            return super().run()
++        docname = rel_filename
++        for suffix in self.config.source_suffix:
++            if docname.endswith(suffix):
++                docname = docname.removesuffix(suffix)
++                break
++        arg = [content_text]
++        self.env.events.emit('source-read', docname, arg)
++        content_text = arg[0]
++        import tempfile
++        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', delete=False) as tf:
++            tf.write(content_text)
++            temp_filename = tf.name
++        try:
++            original_filename = self.arguments[0]
++            self.arguments[0] = temp_filename
++            result = super().run()
++            self.arguments[0] = original_filename
++            return result
++        finally:
++            if os.path.exists(temp_filename):
++                os.remove(temp_filename)
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)
+     directives.register_directive('sectionauthor', Author)

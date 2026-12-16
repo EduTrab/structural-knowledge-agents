@@ -1,0 +1,61 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index 1cecb1f79..0af98760c 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -2670,6 +2670,23 @@ class PropertyDocumenter(DocstringStripSignatureMixin, ClassLevelDocumenter):  #
+         real_modname = self.get_attr(self.parent or self.object, '__module__', None)
+         return real_modname or self.modname
+ 
++    def import_object(self, raiseerror: bool = False) -> bool:
++        ret = super().import_object(raiseerror)
++        if ret and isinstance(self.parent, type):
++            # classmethods that wrap properties (e.g. `@classmethod @property`)
++            # are exposed as plain values when accessed through the class
++            # (Python 3.9+).  In this case, use the property itself to document
++            # it as a property.
++            for klass in inspect.getmro(self.parent):
++                obj = safe_getattr(klass, '__dict__', {}).get(self.object_name)
++                if obj is not None:
++                    if inspect.isclassmethod(obj) and \
++                            inspect.isproperty(safe_getattr(obj, '__func__', None)):
++                        self.object = obj.__func__
++                    break
++
++        return ret
++
+     def add_directive_header(self, sig: str) -> None:
+         super().add_directive_header(sig)
+         sourcename = self.get_sourcename()
+diff --git a/sphinx/ext/autodoc/importer.py b/sphinx/ext/autodoc/importer.py
+index 1a8ea0973..cd7748b28 100644
+--- a/sphinx/ext/autodoc/importer.py
++++ b/sphinx/ext/autodoc/importer.py
+@@ -17,8 +17,8 @@ from sphinx.deprecation import RemovedInSphinx50Warning
+ from sphinx.ext.autodoc.mock import ismock, undecorate
+ from sphinx.pycode import ModuleAnalyzer, PycodeError
+ from sphinx.util import logging
+-from sphinx.util.inspect import (getannotations, getmro, getslots, isclass, isenumclass,
+-                                 safe_getattr)
++from sphinx.util.inspect import (getannotations, getmro, getslots, isclass, isclassmethod,
++                                 isenumclass, isproperty, safe_getattr)
+ 
+ if False:
+     # For type annotation
+@@ -278,6 +278,17 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable
+             if ismock(value):
+                 value = undecorate(value)
+ 
++            # classmethods that wrap properties (e.g. `@classmethod @property`)
++            # are exposed as plain values when accessed through the class
++            # (Python 3.9+).  In this case, use the property itself to make it
++            # documentable as a property.
++            for klass in getmro(subject):
++                obj = safe_getattr(klass, '__dict__', {}).get(name)
++                if obj is not None:
++                    if isclassmethod(obj) and isproperty(safe_getattr(obj, '__func__', None)):
++                        value = obj.__func__
++                    break
++
+             unmangled = unmangle(subject, name)
+             if unmangled and unmangled not in members:
+                 if name in obj_dict:

@@ -1,0 +1,92 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..a6f897729 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,9 +1477,21 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
+-        terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
+-        return tex
++        terms = []
++        for term in expr.args:
++            coeff, rest = term.as_coeff_mmul()
++            if coeff < 0:
++                sign = " - "
++                term = -coeff * rest
++            else:
++                sign = " + "
++            terms.append(sign + self._print(term))
++        res = terms[0]
++        if res.startswith(" + "):
++            res = res[3:]
++        elif res.startswith(" - "):
++            res = "-" + res[3:]
++        return res + ''.join(terms[1:])
+ 
+     def _print_MatMul(self, expr):
+         from sympy import Add, MatAdd, HadamardProduct
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c61..e849ccd6e 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -819,7 +819,26 @@ def _print_BlockMatrix(self, B):
+         return self._print(B.blocks)
+ 
+     def _print_MatAdd(self, expr):
+-        return self._print_seq(expr.args, None, None, ' + ')
++        terms = list(expr.args)
++        s = None
++        for i, term in enumerate(terms):
++            coeff, rest = term.as_coeff_mmul()
++            negative = coeff < 0
++            if negative:
++                term = -coeff * rest
++            pform = self._print(term)
++            if s is None:
++                if negative:
++                    pform = prettyForm(binding=prettyForm.NEG,
++                            *stringPict.next('-', pform))
++                s = pform
++            else:
++                delimiter = ' - ' if negative else ' + '
++                s = prettyForm(*stringPict.next(s, delimiter))
++                s = prettyForm(*stringPict.next(s, pform))
++        if s is None:
++            s = stringPict('')
++        return s
+ 
+     def _print_MatMul(self, expr):
+         args = list(expr.args)
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..6f9afd1c0 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -312,8 +312,24 @@ def _print_HadamardProduct(self, expr):
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        PREC = precedence(expr)
++        l = []
++        for term in expr.args:
++            coeff, rest = term.as_coeff_mmul()
++            if coeff < 0:
++                sign = "-"
++                term = -coeff * rest
++            else:
++                sign = "+"
++            t = self._print(term)
++            if precedence(term) < PREC:
++                l.extend([sign, "(%s)" % t])
++            else:
++                l.extend([sign, t])
++        sign = l.pop(0)
++        if sign == '+':
++            sign = ""
++        return sign + ' '.join(l)
+ 
+     def _print_NaN(self, expr):
+         return 'nan'

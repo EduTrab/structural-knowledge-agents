@@ -1,0 +1,60 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..ad7235f70 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -682,7 +682,27 @@ class Documenter:
+         ret = []
+ 
+         # search for members in source code too
++        # search for members in source code too. ``namespace`` is the fully
++        # qualified name of the current object (e.g. ``package.module.Class``).
++        # ``self.analyzer`` stores attribute documentation keyed by the
++        # namespace where the attribute is defined. When ``:inherited-members:``
++        # is used autodoc also documents attributes inherited from base classes,
++        # but their docstrings were previously looked up only under the current
++        # class' namespace, causing them to be missed. To fix this we also look
++        # for documentation in the namespaces of all base classes.
+         namespace = '.'.join(self.objpath)  # will be empty for modules
++        # Build a list of namespaces for the class hierarchy.
++        def _mro_namespaces(cls):
++            namespaces = []
++            for c in getattr(cls, '__mro__', []):
++                mod = getattr(c, '__module__', None)
++                if mod:
++                    namespaces.append(mod + '.' + c.__qualname__)
++                else:
++                    namespaces.append(c.__qualname__)
++            return namespaces
++
++        mro_namespaces = _mro_namespaces(self.object) if inspect.isclass(self.object) else []
+ 
+         if self.analyzer:
+             attr_docs = self.analyzer.find_attr_docs()
+@@ -746,17 +766,25 @@ class Documenter:
+                         keep = has_doc or self.options.undoc_members
+                 else:
+                     keep = False
+-            elif (namespace, membername) in attr_docs:
++            elif any((ns, membername) in attr_docs for ns in ([namespace] + mro_namespaces)):
++
+                 if want_all and isprivate:
++
+                     if self.options.private_members is None:
++
+                         keep = False
++
+                     else:
++
+                         keep = membername in self.options.private_members
++
+                 else:
++
+                     # keep documented attributes
++
+                     keep = True
++
+                 isattr = True
+-            elif want_all and isprivate:
+                 if has_doc or self.options.undoc_members:
+                     if self.options.private_members is None:
+                         keep = False

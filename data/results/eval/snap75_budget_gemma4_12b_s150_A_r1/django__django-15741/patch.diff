@@ -1,0 +1,197 @@
+diff --git a/django/utils/formats.py b/django/utils/formats.py
+index 3f38322d84..2fab33687a 100644
+--- a/django/utils/formats.py
++++ b/django/utils/formats.py
+@@ -106,6 +106,9 @@ def get_format(format_type, lang=None, use_l10n=None):
+     If use_l10n is provided and is not None, it forces the value to
+     be localized (or not), overriding the value of settings.USE_L10N.
+     """
++    if not isinstance(format_type, str) and not isinstance(format_type, (list, tuple)):
++        format_type = str(format_type)
++
+     if use_l10n is None:
+         try:
+             use_l10n = settings._USE_L10N_INTERNAL
+diff --git a/patch.txt b/patch.txt
+new file mode 100644
+index 0000000000..1013ff8cb7
+--- /dev/null
++++ b/patch.txt
+@@ -0,0 +1,14 @@
++diff --git a/django/utils/formats.py b/django/utils/formats.py
++index 3f38322d84..2fab33687a 100644
++--- a/django/utils/formats.py
+++++ b/django/utils/formats.py
++@@ -106,6 +106,9 @@ def get_format(format_type, lang=None, use_l10n=None):
++     If use_l10n is provided and is not None, it forces the value to
++     be localized (or not), overriding the value of settings.USE_L10N.
++     """
+++    if not isinstance(format_type, str) and not isinstance(format_type, (list, tuple)):
+++        format_type = str(format_type)
+++
++     if use_l10n is None:
++         try:
++             use_l10n = settings._USE_L10N_INTERNAL
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 0000000000..dbb73c4863
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,35 @@
++import os
++import sys
++from django.conf import settings
++from django.utils.translation import gettext_lazy as _
++from django.utils.formats import get_format
++
++# Mock settings
++if not settings.configured:
++    settings.configure(
++        USE_I18N=True,
++        USE_L10N=True,
++        LANGUAGES=[('en', 'English')],
++        FORMAT_MODULE_PATH=None,
++    )
++    import django
++    django.setup()
++
++# Mock a format module
++import types
++mock_module = types.ModuleType("mock_module")
++mock_module.DATE_FORMAT = "%Y-%m-%d"
++sys.modules["mock_module"] = mock_module
++
++# The requested format_type has not been cached yet. Try to find it in any
++# of the format_modules for the given lang if l10n is enabled. If it's not
++# there or if l10n is disabled, fall back to the project settings.
++# This is what we want to test.
++try:
++    # This is what the PR description says fails
++    res = get_format(_("DATE_FORMAT"))
++    print(f"Result: {res}")
++except TypeError as e:
++    print(f"Caught expected TypeError: {e}")
++except Exception as e:
++    print(f"Caught unexpected exception: {type(e).__name__}: {e}")
+diff --git a/test_getattr_lazy.py b/test_getattr_lazy.py
+new file mode 100644
+index 0000000000..0a659b8d52
+--- /dev/null
++++ b/test_getattr_lazy.py
+@@ -0,0 +1,21 @@
++from django.utils.functional import lazy
++from types import ModuleType
++
++mock_module = ModuleType("mock_module")
++mock_module.DATE_FORMAT = "%Y-%m-%d"
++
++# Create a lazy object
++# Note: lazy() requires at least one result class
++lazy_format = lazy(lambda: "DATE_FORMAT", str)
++
++print(f"Type of lazy_format: {type(lazy_format)}")
++
++try:
++    val = mock_module.DATE_FORMAT # this is not what we want
++    # what we want is:
++    val = getattr(mock_module, lazy_format)
++    print(f"Value: {val}")
++except TypeError as e:
++    print(f"Caught TypeError: {e}")
++except Exception as e:
++    print(f"Caught other exception: {type(e).__name__}: {e}")
+diff --git a/test_lazy_str.py b/test_lazy_str.py
+new file mode 100644
+index 0000000000..2bc7e6795f
+--- /dev/null
++++ b/test_lazy_str.py
+@@ -0,0 +1,15 @@
++import os
++from django.conf import settings
++from django.utils.translation import gettext_lazy as _
++from django.utils.formats import get_format
++
++settings.configure(
++    USE_I18N=True,
++    USE_L10N=True,
++    LANGUAGES=[('en', 'English')],
++)
++
++lazy_format = _('DATE_FORMAT')
++print(f"Type: {type(lazy_format)}")
++print(f"Value: {lazy_format}")
++print(f"String value: {str(lazy_format)}")
+diff --git a/test_lazy_str_fixed.py b/test_lazy_str_fixed.py
+new file mode 100644
+index 0000000000..7a08d757c8
+--- /dev/null
++++ b/test_lazy_str_fixed.py
+@@ -0,0 +1,30 @@
++import os
++from django.conf import settings
++from django.utils.translation import gettext_lazy as _
++from django.utils.formats import get_format
++
++settings.configure(
++    USE_I18N=True,
++    USE_L10N=True,
++    LANGUAGES=[('en', 'English')],
++)
++
++# Mock a format module
++import sys
++from types import ModuleType
++mock_module = ModuleType("mock_module")
++mock_module.DATE_FORMAT = "%Y-%m-%d"
++sys.modules["mock_module"] = mock_module
++
++# This should fail if we don't handle lazy strings
++try:
++    # Re-mocking for each test case might be needed if modules are already loaded
++    # But for this test, it should be fine.
++    # We need to make sure get_format_modules returns our mock_module.
++    # This is tricky because get_format_modules uses settings.FORMAT_MODULE_PATH.
++    settings.FORMAT_MODULE_PATH = ["mock_module"]
++    
++    res = get_format(_("DATE_FORMAT"))
++    print(f"Result: {res}")
++except Exception as e:
++    print(f"Exception: {type(e).__name__}: {e}")
+diff --git a/test_lazy_type.py b/test_lazy_type.py
+new file mode 100644
+index 0000000000..f0478bc247
+--- /dev/null
++++ b/test_lazy_type.py
+@@ -0,0 +1,3 @@
++from django.utils.functional import lazy
++lazy_format = lazy(lambda: "DATE_FORMAT", str)
++print(type(lazy_format))
+diff --git a/test_lazy_type_2.py b/test_lazy_type_2.py
+new file mode 100644
+index 0000000000..8e15ae0da6
+--- /dev/null
++++ b/test_lazy_type_2.py
+@@ -0,0 +1,4 @@
++from django.utils.functional import lazy
++lazy_format = lazy(lambda: "DATE_FORMAT", str)
++lazy_format_instance = lazy_format()
++print(type(lazy_format_instance))
+diff --git a/test_list.py b/test_list.py
+new file mode 100644
+index 0000000000..6f6c3a7459
+--- /dev/null
++++ b/test_list.py
+@@ -0,0 +1,13 @@
++import os
++from django.conf import settings
++from django.utils.formats import get_format
++
++settings.configure(
++    USE_I18N=True,
++    USE_L10N=True,
++    LANGUAGES=[('en', 'English')],
++)
++import django
++django.setup()
++
++print(f"List: {get_format([1, 2])}")

@@ -1,0 +1,111 @@
+diff --git a/sympy/printing/latex.py b/sympy/printing/latex.py
+index 8253b2f68..43bd2d391 100644
+--- a/sympy/printing/latex.py
++++ b/sympy/printing/latex.py
+@@ -1477,8 +1477,21 @@ def _print_Adjoint(self, expr):
+             return r"%s^\dagger" % self._print(mat)
+ 
+     def _print_MatAdd(self, expr):
++        from sympy.matrices.expressions.matmul import MatMul
+         terms = list(expr.args)
+-        tex = " + ".join(map(self._print, terms))
++        tex = self._print(terms[0])
++        for term in terms[1:]:
++            if (isinstance(term, MatMul) and len(term.args) > 1
++                    and term.args[0].is_number
++                    and term.args[0].is_negative):
++                coeff, rest = term.args[0], term.args[1:]
++                if coeff is S.NegativeOne:
++                    body = MatMul(*rest)
++                else:
++                    body = MatMul(-coeff, *rest)
++                tex += " - " + self._print(body)
++            else:
++                tex += " + " + self._print(term)
+         return tex
+ 
+     def _print_MatMul(self, expr):
+@@ -1488,6 +1501,8 @@ def parens(x):
+             if isinstance(x, (Add, MatAdd, HadamardProduct)):
+                 return r"\left(%s\right)" % self._print(x)
+             return self._print(x)
++        if (len(expr.args) > 1 and expr.args[0] is S.NegativeOne):
++            return '- ' + ' '.join(map(parens, expr.args[1:]))
+         return ' '.join(map(parens, expr.args))
+ 
+     def _print_Mod(self, expr, exp=None):
+diff --git a/sympy/printing/pretty/pretty.py b/sympy/printing/pretty/pretty.py
+index db24f4c61..87556be1c 100644
+--- a/sympy/printing/pretty/pretty.py
++++ b/sympy/printing/pretty/pretty.py
+@@ -819,7 +819,26 @@ def _print_BlockMatrix(self, B):
+         return self._print(B.blocks)
+ 
+     def _print_MatAdd(self, expr):
+-        return self._print_seq(expr.args, None, None, ' + ')
++        from sympy.matrices.expressions.matmul import MatMul
++        terms = list(expr.args)
++        pform = self._print(terms[0])
++        for term in terms[1:]:
++            if (isinstance(term, MatMul) and len(term.args) > 1
++                    and term.args[0].is_number
++                    and term.args[0].is_negative):
++                coeff, rest = term.args[0], term.args[1:]
++                if coeff is S.NegativeOne:
++                    body = MatMul(*rest)
++                else:
++                    body = MatMul(-coeff, *rest)
++                p = ' - '
++                q = self._print(body)
++            else:
++                p = ' + '
++                q = self._print(term)
++            pform = prettyForm(*stringPict.next(pform, p))
++            pform = prettyForm(*stringPict.next(pform, q))
++        return pform
+ 
+     def _print_MatMul(self, expr):
+         args = list(expr.args)
+diff --git a/sympy/printing/str.py b/sympy/printing/str.py
+index 0baefe0f7..73db670ac 100644
+--- a/sympy/printing/str.py
++++ b/sympy/printing/str.py
+@@ -304,6 +304,13 @@ def _print_Mul(self, expr):
+             return sign + '*'.join(a_str) + "/(%s)" % '*'.join(b_str)
+ 
+     def _print_MatMul(self, expr):
++        if (len(expr.args) > 1 and expr.args[0].is_number
++                and expr.args[0].is_negative):
++            from sympy.matrices.expressions.matmul import MatMul
++            coeff, rest = expr.args[0], expr.args[1:]
++            if coeff is S.NegativeOne:
++                return '-' + self._print(MatMul(*rest))
++            return '-%s' % self._print(MatMul(-coeff, *rest))
+         return '*'.join([self.parenthesize(arg, precedence(expr))
+             for arg in expr.args])
+ 
+@@ -312,8 +319,22 @@ def _print_HadamardProduct(self, expr):
+             for arg in expr.args])
+ 
+     def _print_MatAdd(self, expr):
+-        return ' + '.join([self.parenthesize(arg, precedence(expr))
+-            for arg in expr.args])
++        from sympy.matrices.expressions.matmul import MatMul
++        terms = list(expr.args)
++        text = self.parenthesize(terms[0], precedence(expr))
++        for term in terms[1:]:
++            if (isinstance(term, MatMul) and len(term.args) > 1
++                    and term.args[0].is_number
++                    and term.args[0].is_negative):
++                coeff, rest = term.args[0], term.args[1:]
++                if coeff is S.NegativeOne:
++                    body = MatMul(*rest)
++                else:
++                    body = MatMul(-coeff, *rest)
++                text += ' - ' + self.parenthesize(body, precedence(expr))
++            else:
++                text += ' + ' + self.parenthesize(term, precedence(expr))
++        return text
+ 
+     def _print_NaN(self, expr):
+         return 'nan'

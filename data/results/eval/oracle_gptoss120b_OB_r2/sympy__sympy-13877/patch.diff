@@ -1,0 +1,32 @@
+diff --git a/sympy/core/exprtools.py b/sympy/core/exprtools.py
+index 4e0de9ec1..b89c21b13 100644
+--- a/sympy/core/exprtools.py
++++ b/sympy/core/exprtools.py
+@@ -1175,8 +1175,25 @@ def do(expr):
+         cont, p = expr.as_content_primitive(radical=radical, clear=clear)
+         if p.is_Add:
+             list_args = [do(a) for a in Add.make_args(p)]
+-            # get a common negative (if there) which gcd_terms does not remove
+-            if all(a.as_coeff_Mul()[0] < 0 for a in list_args):
++            # Get a common negative (if there) which ``gcd_terms`` does not remove.
++            # The original implementation used ``all(a.as_coeff_Mul()[0] < 0 for a in list_args)``.
++            # This fails when a coefficient is NaN, raising ``Invalid NaN comparison``.
++            # We replace it with a safe loop that treats NaN as not negative.
++            neg = True
++            for a in list_args:
++                coeff = a.as_coeff_Mul()[0]
++                # If coefficient is NaN, treat as not negative
++                if getattr(coeff, "is_nan", False):
++                    neg = False
++                    break
++                try:
++                    if not coeff < 0:
++                        neg = False
++                        break
++                except TypeError:
++                    neg = False
++                    break
++            if neg:
+                 cont = -cont
+                 list_args = [-a for a in list_args]
+             # watch out for exp(-(x+2)) which gcd_terms will change to exp(-x-2)

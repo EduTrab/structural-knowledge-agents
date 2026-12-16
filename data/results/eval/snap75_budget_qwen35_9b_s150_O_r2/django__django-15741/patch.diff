@@ -1,0 +1,115 @@
+diff --git a/django/utils/formats.py b/django/utils/formats.py
+index 3f38322d84..de4d1be1e4 100644
+--- a/django/utils/formats.py
++++ b/django/utils/formats.py
+@@ -7,7 +7,7 @@ from importlib import import_module
+ 
+ from django.conf import settings
+ from django.utils import dateformat, numberformat
+-from django.utils.functional import lazy
++from django.utils.functional import keep_lazy, lazy
+ from django.utils.translation import check_for_language, get_language, to_locale
+ 
+ # format_cache is a mapping from (format_type, lang) to the format string.
+@@ -97,6 +97,7 @@ def get_format_modules(lang=None):
+     return _format_modules_cache[lang]
+ 
+ 
++@keep_lazy(str)
+ def get_format(format_type, lang=None, use_l10n=None):
+     """
+     For a specific format type, return the format for the current
+@@ -106,6 +107,7 @@ def get_format(format_type, lang=None, use_l10n=None):
+     If use_l10n is provided and is not None, it forces the value to
+     be localized (or not), overriding the value of settings.USE_L10N.
+     """
++    format_type = str(format_type)
+     if use_l10n is None:
+         try:
+             use_l10n = settings._USE_L10N_INTERNAL
+diff --git a/django/utils/translation/__init__.py b/django/utils/translation/__init__.py
+index 6b8cc73d5c..8b14ad0360 100644
+--- a/django/utils/translation/__init__.py
++++ b/django/utils/translation/__init__.py
+@@ -229,6 +229,7 @@ def to_language(locale):
+ 
+ def to_locale(language):
+     """Turn a language name (en-us) into a locale name (en_US)."""
++    language = str(language)
+     lang, _, country = language.lower().partition("-")
+     if not country:
+         return language[:3].lower() + language[3:]
+diff --git a/test_lazy_format.py b/test_lazy_format.py
+new file mode 100644
+index 0000000000..9bb38638b2
+--- /dev/null
++++ b/test_lazy_format.py
+@@ -0,0 +1,68 @@
++import os
++os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'django.conf.global_settings')
++
++import django
++from django.conf import settings
++settings.configure(
++    USE_L10N=True,
++    USE_I18N=True,
++    LANGUAGE_CODE='en',
++)
++django.setup()
++
++from django.utils import formats
++from django.utils.functional import lazy, lazystr
++from django.utils.translation import gettext_lazy, to_locale
++from datetime import date
++
++# Test case 1: Using lazy string as format_type
++lazy_format = gettext_lazy("Y-m-d")
++
++try:
++    result = formats.get_format(lazy_format)
++    print(f"Test 1 passed: get_format(lazy_format) = {result}")
++except TypeError as e:
++    print(f"Test 1 failed: {e}")
++
++# Test case 2: Using lazy string with date_format
++try:
++    result = formats.date_format(date(2023, 1, 1), lazy_format)
++    print(f"Test 2 passed: date_format with lazy format = {result}")
++except TypeError as e:
++    print(f"Test 2 failed: {e}")
++
++# Test case 3: Using lazy string with arg parameter
++try:
++    result = formats.date_format(date(2023, 1, 1), lazy_format)
++    print(f"Test 3 passed: date_format with lazy format arg = {result}")
++except TypeError as e:
++    print(f"Test 3 failed: {e}")
++
++# Test case 4: Using lazy string with lang parameter
++lazy_lang = lazystr("en")
++try:
++    result = formats.get_format("DATE_FORMAT", lang=lazy_lang)
++    print(f"Test 4 passed: get_format with lazy lang = {result}")
++except TypeError as e:
++    print(f"Test 4 failed: {e}")
++
++# Test case 5: Using lazy string with use_l10n parameter
++try:
++    result = formats.get_format("DATE_FORMAT", use_l10n=lazy(True))
++    print(f"Test 5 passed: get_format with lazy use_l10n = {result}")
++except TypeError as e:
++    print(f"Test 5 failed: {e}")
++
++# Test case 6: Using lazy string with lang and use_l10n parameters
++try:
++    result = formats.get_format("DATE_FORMAT", lang=lazy_lang, use_l10n=lazy(True))
++    print(f"Test 6 passed: get_format with lazy lang and use_l10n = {result}")
++except TypeError as e:
++    print(f"Test 6 failed: {e}")
++
++# Test case 7: Using to_locale with lazy string
++try:
++    result = to_locale(lazy_lang)
++    print(f"Test 7 passed: to_locale(lazy_lang) = {result}")
++except TypeError as e:
++    print(f"Test 7 failed: {e}")

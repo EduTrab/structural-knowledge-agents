@@ -1,0 +1,112 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..c6a5b9149 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -15,7 +15,7 @@ import sys
+ import typing
+ import warnings
+ from inspect import Parameter
+-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Type, cast
++from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Type, cast
+ 
+ from docutils import nodes
+ from docutils.nodes import Element, Node
+@@ -107,6 +107,16 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+                         refdomain='py', reftype=reftype, reftarget=text, **kwargs)
+ 
+ 
++def _is_literal(node: ast.AST) -> bool:
++    """Check if a node refers to the ``Literal`` type."""
++    if isinstance(node, ast.Name):
++        return node.id == 'Literal'
++    elif isinstance(node, ast.Attribute):
++        return node.attr == 'Literal'
++    else:
++        return False
++
++
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
+     def unparse(node: ast.AST) -> List[Node]:
+@@ -147,7 +157,10 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Subscript):
+             result = unparse(node.value)
+             result.append(addnodes.desc_sig_punctuation('', '['))
+-            result.extend(unparse(node.slice))
++            if _is_literal(node.value):
++                result.extend(unparse_literal(node.slice))
++            else:
++                result.extend(unparse(node.slice))
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Tuple):
+@@ -175,12 +188,68 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         warnings.warn("The env parameter for _parse_annotation becomes required now.",
+                       RemovedInSphinx50Warning, stacklevel=2)
+ 
++    literal_nodes: Set[Node] = set()
++
++    def unparse_literal(node: ast.AST) -> List[Node]:
++        """Unparse the value(s) of a ``Literal`` type.
++
++        The literal values are not cross-referenced because they are not
++        necessarily resolvable Python objects (e.g. ``Literal[True]``).
++        """
++        if isinstance(node, ast.Index):
++            return unparse_literal(node.value)
++        elif isinstance(node, ast.Tuple):
++            if node.elts:
++                result: List[Node] = []
++                for elem in node.elts:
++                    result.extend(unparse_literal(elem))
++                    result.append(addnodes.desc_sig_punctuation('', ', '))
++                result.pop()
++            else:
++                result = [addnodes.desc_sig_punctuation('', '('),
++                          addnodes.desc_sig_punctuation('', ')')]
++            return result
++        elif isinstance(node, ast.List):
++            result = [addnodes.desc_sig_punctuation('', '[')]
++            if node.elts:
++                for elem in node.elts:
++                    result.extend(unparse_literal(elem))
++                    result.append(addnodes.desc_sig_punctuation('', ', '))
++                result.pop()
++            result.append(addnodes.desc_sig_punctuation('', ']'))
++            return result
++        elif isinstance(node, ast.Attribute):
++            node_ = nodes.Text("%s.%s" % (unparse_literal(node.value)[0], node.attr))
++            literal_nodes.add(node_)
++            return [node_]
++        elif isinstance(node, ast.Name):
++            node_ = nodes.Text(node.id)
++            literal_nodes.add(node_)
++            return [node_]
++        elif isinstance(node, ast.Constant):  # type: ignore
++            if node.value is Ellipsis:
++                return [addnodes.desc_sig_punctuation('', "...")]
++            else:
++                node_ = nodes.Text(node.value)
++                literal_nodes.add(node_)
++                return [node_]
++        elif sys.version_info < (3, 8):
++            if isinstance(node, ast.Ellipsis):
++                return [addnodes.desc_sig_punctuation('', "...")]
++            elif isinstance(node, (ast.NameConstant, ast.Str, ast.Num)):  # type: ignore
++                node_ = nodes.Text(node.value)
++                literal_nodes.add(node_)
++                return [node_]
++
++        raise SyntaxError  # unsupported syntax
++
+     try:
+         tree = ast_parse(annotation)
+         result = unparse(tree)
+         for i, node in enumerate(result):
+             if isinstance(node, nodes.Text) and node.strip():
+-                result[i] = type_to_xref(str(node), env)
++                if node not in literal_nodes:
++                    result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:
+         return [type_to_xref(annotation, env)]

@@ -1,0 +1,277 @@
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 0000000000..b3b28821e4
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,19 @@
++import sympy as sp
++
++try:
++    print("Testing without evaluate(False):")
++    p1 = sp.S('Point2D(Integer(1),Integer(2))')
++    print(f"Result: {p1}")
++
++    print("\nTesting with evaluate=False in S():")
++    p2 = sp.S('Point2D(Integer(1),Integer(2))', evaluate=False)
++    print(f"Result: {p2}")
++
++    print("\nTesting with evaluate(False) context manager:")
++    with sp.evaluate(False):
++        p3 = sp.S('Point2D(Integer(1),Integer(2))')
++        print(f"Result: {p3}")
++except Exception as e:
++    print(f"\nCaught exception: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 73c20334d0..5f5ce681d0 100755
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -1,24 +1,4 @@
+-"""Geometrical Points.
+-
+-Contains
+-========
+-Point
+-Point2D
+-Point3D
+-
+-When methods of Point require 1 or more points as arguments, they
+-can be passed as a sequence of coordinates or Points:
+-
+->>> from sympy.geometry.point import Point
+->>> Point(1, 1).is_collinear((2, 2), (3, 4))
+-False
+->>> Point(1, 1).is_collinear(Point(2, 2), Point(3, 4))
+-False
+-
+-"""
+-
+-import warnings
+-
++from sympy.geometry.point import Point
+ from sympy.core import S, sympify, Expr
+ from sympy.core.add import Add
+ from sympy.core.containers import Tuple
+@@ -33,59 +13,14 @@
+ from sympy.matrices.expressions import Transpose
+ from sympy.utilities.iterables import uniq, is_sequence
+ from sympy.utilities.misc import filldedent, func_name, Undecidable
+-
+ from .entity import GeometryEntity
+-
+ from mpmath.libmp.libmpf import prec_to_dps
+-
+-
+-class Point(GeometryEntity):
+-    """A point in a n-dimensional Euclidean space.
+-
+-    Parameters
+-    ==========
+-
+-    coords : sequence of n-coordinate values. In the special
+-        case where n=2 or 3, a Point2D or Point3D will be created
+-        as appropriate.
+-    evaluate : if `True` (default), all floats are turn into
+-        exact types.
+-    dim : number of coordinates the point should have.  If coordinates
+-        are unspecified, they are padded with zeros.
+-    on_morph : indicates what should happen when the number of
+-        coordinates of a point need to be changed by adding or
+-        removing zeros.  Possible values are `'warn'`, `'error'`, or
+-        `ignore` (default).  No warning or error is given when `*args`
+-        is empty and `dim` is given. An error is always raised when
+-        trying to remove nonzero coordinates.
+-
+-
+-    Attributes
+-    ==========
+-
+-    length
+-    origin: A `Point` representing the origin of the
+-        appropriately-dimensioned space.
+-
+-    Raises
+-    ======
+-
+-    TypeError : When instantiating with anything but a Point or sequence
+-    ValueError : when instantiating with a sequence with length < 2 or
+-        when trying to reduce dimensions if keyword `on_morph='error'` is
+-        set.
+-
+-    See Also
+-    ========
+-
+-    sympy.geometry.line.Segment : Connects two Points
+-
+-    Examples
+-    ========
+-
+     >>> from sympy.geometry import Point
+     >>> from sympy.abc import x
+-    >>> Point(1, 2, 3)
++                       "from {} to {}.").format(coords, len(coords), dim)
++    >>> from sympy.geometry import Point
++    >>> from sympy.abc import x
++    
+     Point3D(1, 2, 3)
+     >>> Point([1, 2])
+     Point2D(1, 2)
+@@ -127,8 +62,8 @@ def __new__(cls, *args, **kwargs):
+                                        .format(func_name(coords))))
+         # A point where only `dim` is specified is initialized
+         # to zeros.
+-        if len(coords) == 0 and kwargs.get('dim', None):
+-            coords = (S.Zero,)*kwargs.get('dim')
++        if kwargs.get('dim') is not None and len(coords) == 0:
++            coords = (S.Zero,) * kwargs['dim']
+ 
+         coords = Tuple(*coords)
+         dim = kwargs.get('dim', len(coords))
+@@ -152,8 +87,7 @@ def __new__(cls, *args, **kwargs):
+                         'warn' or 'ignore'.'''))
+         if any(coords[dim:]):
+             raise ValueError('Nonzero coordinates cannot be removed.')
+-        if any(a.is_number and im(a) for a in coords):
+-            raise ValueError('Imaginary coordinates are not permitted.')
++        
+         if not all(isinstance(a, Expr) for a in coords):
+             raise TypeError('Coordinates must be valid SymPy expressions.')
+ 
+@@ -166,6 +100,9 @@ def __new__(cls, *args, **kwargs):
+             coords = coords.xreplace({
+                 f: simplify(nsimplify(f, rational=True))
+                  for f in coords.atoms(Float)})
++        
++        if any(a.is_number and im(a) for a in coords):
++            raise ValueError('Imaginary coordinates are not permitted.')
+ 
+         # return 2D or 3D instances
+         if len(coords) == 2:
+@@ -197,30 +134,110 @@ def __add__(self, other):
+         not do that so if floating point values are used, a floating
+         point result (in terms of SymPy Floats) will be returned.
+ 
+-        >>> Point(1, 2) + (.1, .2)
+-        Point2D(1.1, 2.2)
++--
++    >>> from sympy.abc import x
++    >>> Point2D(1, 2)
++    Point2D(1, 2)
++    >>> Point2D([1, 2])
++    Point2D(1, 2)
++    >>> Point2D(0, x)
++    Point2D(0, x)
+ 
+-        If this is not desired, the `translate` method can be used or
+-        another Point can be added:
++    Floats are automatically converted to Rational unless the
++    evaluate flag is False:
+ 
+-        >>> Point(1, 2).translate(.1, .2)
+-        Point2D(11/10, 11/5)
+-        >>> Point(1, 2) + Point(.1, .2)
+-        Point2D(11/10, 11/5)
++    >>> Point2D(0.5, 0.25)
++    Point2D(1/2, 1/4)
++    >>> Point2D(0.5, 0.25, evaluate=False)
++    Point2D(0.5, 0.25)
++
++    """
++
++    _ambient_dimension = 2
++    def __new__(cls, *args, _nocheck=False, **kwargs):
++        if not _nocheck:
++            kwargs['dim'] = 2
++            args = Point(*args, **kwargs)
++        return GeometryEntity.__new__(cls, *args)
++
++    def __contains__(self, item):
++        return item == self
++
++    @property
++    def bounds(self):
++        """Return a tuple (xmin, ymin, xmax, ymax) representing the bounding
++        rectangle for the geometric figure.
++
++        """
++
++        return (self.x, self.y, self.x, self.y)
++
++    def rotate(self, angle, pt=None):
++        """Rotate ``angle`` radians counterclockwise about Point ``pt``.
+ 
+         See Also
+         ========
+ 
+-        sympy.geometry.point.Point.translate
++        translate, scale
++--
++    >>> from sympy.abc import x
++    >>> Point3D(1, 2, 3)
++    Point3D(1, 2, 3)
++    >>> Point3D([1, 2, 3])
++    Point3D(1, 2, 3)
++    >>> Point3D(0, x, 3)
++    Point3D(0, x, 3)
++
++    Floats are automatically converted to Rational unless the
++    evaluate flag is False:
+ 
+-        """
+-        try:
+-            s, o = Point._normalize_dimension(self, Point(other, evaluate=False))
+-        except TypeError:
+-            raise GeometryError("Don't know how to add {} and a Point object".format(other))
++    >>> Point3D(0.5, 0.25, 2)
++    Point3D(1/2, 1/4, 2)
++    >>> Point3D(0.5, 0.25, 3, evaluate=False)
++    Point3D(0.5, 0.25, 3)
+ 
+-        coords = [simplify(a + b) for a, b in zip(s, o)]
+-        return Point(coords, evaluate=False)
++    """
++
++    _ambient_dimension = 3
++
++    def __new__(cls, *args, _nocheck=False, **kwargs):
++        if not _nocheck:
++            kwargs['dim'] = 3
++            args = Point(*args, **kwargs)
++        return GeometryEntity.__new__(cls, *args)
++
++    def __contains__(self, item):
++        return item == self
++
++    @staticmethod
++    def are_collinear(*points):
++        """Is a sequence of points collinear?
++
++        Test whether or not a set of points are collinear. Returns True if
++        the set of points are collinear, or False otherwise.
++
++        Parameters
++        ==========
++
++        points : sequence of Point
++
++        Returns
++        =======
++
++        are_collinear : boolean
++</output>
++ar : boolean
++</output>
++========
++
++        points : sequence of Point
++
++        Returns
++        =======
++
++        are_collinear : boolean
++</output>
++lse)
+ 
+     def __contains__(self, item):
+         return item in self.args

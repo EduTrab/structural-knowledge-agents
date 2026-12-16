@@ -1,0 +1,42 @@
+diff --git a/sphinx/ext/autodoc/importer.py b/sphinx/ext/autodoc/importer.py
+index d6e73d36a..8a6fc289a 100644
+--- a/sphinx/ext/autodoc/importer.py
++++ b/sphinx/ext/autodoc/importer.py
+@@ -309,9 +309,35 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable,
+ 
+     if analyzer:
+         # append instance attributes (cf. self.attr1) if analyzer knows
+-        namespace = '.'.join(objpath)
++        #
++        # The docstring of an attribute is cached using its namespace (the
++        # class in which it is defined) as the search key.  Therefore, when
++        # documenting an inherited member, we need to search not only the
++        # subject class's own namespace but also the namespaces of all its
++        # base classes.
++        namespaces = {'.'.join(objpath)}
++        for cls in getmro(subject):
++            qualname = getattr(cls, '__qualname__', None)
++            if qualname:
++                namespaces.add(qualname)
++
++        # attributes that are defined as class attributes in one of the
++        # classes of the MRO are handled by the "other members" loop above
++        # and must not be added again as (inherited) instance attributes
++        class_attr_names = set()
++        for cls in getmro(subject):
++            try:
++                class_dict = cls.__dict__
++            except TypeError:
++                continue
++            for attrname in class_dict:
++                unmangled = unmangle(cls, attrname)
++                if unmangled:
++                    class_attr_names.add(unmangled)
++
+         for (ns, name), docstring in analyzer.attr_docs.items():
+-            if namespace == ns and name not in members:
++            if (ns in namespaces and name not in members and
++                    name not in class_attr_names):
+                 members[name] = ClassAttribute(subject, name, INSTANCEATTR,
+                                                '\n'.join(docstring))
+ 

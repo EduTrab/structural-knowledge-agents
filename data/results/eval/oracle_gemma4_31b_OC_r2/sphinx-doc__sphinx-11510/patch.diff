@@ -1,0 +1,52 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..d29aacbae 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,5 +1,7 @@
+ from __future__ import annotations
+ 
++import os
++import tempfile
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+ 
+@@ -371,12 +373,35 @@ class Include(BaseInclude, SphinxDirective):
+     def run(self) -> list[Node]:
+         if self.arguments[0].startswith('<') and \
+            self.arguments[0].endswith('>'):
+-            # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+-        self.arguments[0] = filename
+-        self.env.note_included(filename)
+-        return super().run()
++
++        try:
++            with open(filename, 'r', encoding=self.env.config.source_encoding) as f:
++                content = f.read()
++        except OSError:
++            self.arguments[0] = filename
++            self.env.note_included(filename)
++            return super().run()
++
++        arg = [content]
++        self.env.app.events.emit('source-read', rel_filename, arg)
++        content = arg[0]
++
++        with tempfile.NamedTemporaryFile(mode='w', encoding=self.env.config.source_encoding, delete=False) as tmp:
++            tmp.write(content)
++            tmp_path = tmp.name
++
++        try:
++            self.arguments[0] = tmp_path
++            self.env.note_included(filename)
++            return super().run()
++        finally:
++            try:
++                os.remove(tmp_path)
++            except OSError:
++                pass
++
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

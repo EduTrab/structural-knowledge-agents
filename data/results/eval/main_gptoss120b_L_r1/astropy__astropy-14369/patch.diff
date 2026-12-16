@@ -1,0 +1,42 @@
+diff --git a/astropy/units/format/cds.py b/astropy/units/format/cds.py
+index 307e987ed..8a473b2e7 100644
+--- a/astropy/units/format/cds.py
++++ b/astropy/units/format/cds.py
+@@ -184,10 +184,36 @@ class CDS(Base):
+             division_of_units : DIVISION unit_expression
+                               | unit_expression DIVISION combined_units
+             """
++            # NOTE: The original implementation treated a chain of divisions
++            # (e.g. ``J/m/s``) as ``J / (m / s)`` which incorrectly promoted the
++            # latter denominator to the numerator, yielding ``J s / m``.  The CDS
++            # specification expects left-associative division, i.e. ``(J / m) / s``
++            # resulting in ``J / (m s)``.
++            #
++            # ``p[1]`` is the unit on the left of the ``/`` and ``p[3]`` is the
++            # parsed representation of everything to the right.  If ``p[3]`` is a
++            # ``CompositeUnit`` that itself contains a division (i.e. has any
++            # negative powers), we need to treat the entire right-hand side as a
++            # denominator.  This is achieved by constructing a new unit where all
++            # powers are taken as positive (i.e. moving any existing denominator to
++            # the numerator) and then dividing the left-hand side by this unit.
+             if len(p) == 3:
++                # Simple case: ``/ unit`` – just invert the unit.
+                 p[0] = p[2] ** -1
+             else:
+-                p[0] = p[1] / p[3]
++                left = p[1]
++                right = p[3]
++                if isinstance(right, core.CompositeUnit):
++                    from astropy.units.core import CompositeUnit
++                    denom = CompositeUnit(
++                        right.scale,
++                        right.bases,
++                        [abs(p) for p in right.powers],
++                        _error_check=False,
++                    )
++                    p[0] = left / denom
++                else:
++                    p[0] = left / right
+ 
+         def p_unit_expression(p):
+             """

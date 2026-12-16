@@ -1,0 +1,36 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..6344d0bf6 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -256,6 +256,31 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+ 
++        # If some world dimensions have been dropped by the slice, they were
++        # assigned a placeholder value above. If a dropped world dimension is
++        # coupled to one of the retained pixel dimensions (e.g. through a
++        # non-trivial PCij matrix), the placeholder will have resulted in
++        # incorrect pixel values for the retained dimensions. In that case we
++        # iterate to convergence, updating the dropped world values with the
++        # world values corresponding to the current pixel estimate, with the
++        # dropped pixel dimensions set to their fixed values.
++        if len(self._world_keep) < self._wcs.world_n_dim:
++            for _ in range(100):
++                pixel_arrays_fixed = list(pixel_arrays)
++                for ipixel in range(self._wcs.pixel_n_dim):
++                    if isinstance(self._slices_pixel[ipixel], numbers.Integral):
++                        pixel_arrays_fixed[ipixel] = self._slices_pixel[ipixel]
++                world_values = list(self._wcs.pixel_to_world_values(*pixel_arrays_fixed))
++                updated = False
++                for iworld in range(self._wcs.world_n_dim):
++                    if iworld not in self._world_keep:
++                        if not np.allclose(world_arrays_new[iworld], world_values[iworld]):
++                            world_arrays_new[iworld] = world_values[iworld]
++                            updated = True
++                if not updated:
++                    break
++                pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
++
+         for ipixel in range(self._wcs.pixel_n_dim):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+                 pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start

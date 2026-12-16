@@ -1,0 +1,77 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..bf5151eaa 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -355,12 +355,28 @@ class MarkDecorator:
+         return self.with_args(*args, **kwargs)
+ 
+ 
+-def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+-    """Obtain the unpacked marks that are stored on an object."""
+-    mark_list = getattr(obj, "pytestmark", [])
+-    if not isinstance(mark_list, list):
+-        mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++def get_unpacked_marks(obj: object, *, consider_mro: bool) -> List[Mark]:
++    """Obtain the unpacked marks that are stored on an object.
++
++    If consider_mro is true, consider marks from the MRO as well.
++    """
++    if consider_mro:
++        # If we don't consider the MRO, we might miss marks from parent
++        # classes.
++        parent_marks = dict()
++        for cls in inspect.getmro(obj):
++            marks = getattr(cls, "pytestmark", [])
++            if not isinstance(marks, list):
++                marks = [marks]
++            for mark in marks:
++                mark_obj = getattr(mark, "mark", mark)
++                parent_marks[mark_obj.name] = mark_obj
++        return list(parent_marks.values())
++    else:
++        mark_list = getattr(obj, "pytestmark", [])
++        if not isinstance(mark_list, list):
++            mark_list = [mark_list]
++        return normalize_mark_list(mark_list)
+ 
+ 
+ def normalize_mark_list(
+@@ -388,7 +404,10 @@ def store_mark(obj, mark: Mark) -> None:
+     assert isinstance(mark, Mark), mark
+     # Always reassign name to avoid updating pytestmark in a reference that
+     # was only borrowed.
+-    obj.pytestmark = [*get_unpacked_marks(obj), mark]
++    if inspect.isclass(obj):
++        obj.pytestmark = [*get_unpacked_marks(obj, consider_mro=True), mark]
++    else:
++        obj.pytestmark = [*get_unpacked_marks(obj, consider_mro=False), mark]
+ 
+ 
+ # Typing for builtin pytest marks. This is cheating; it gives builtin marks
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 3db877506..f682683d5 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -311,7 +311,9 @@ class PyobjMixin(nodes.Node):
+             # XXX evil hack
+             # used to avoid Function marker duplication
+             if self._ALLOW_MARKERS:
+-                self.own_markers.extend(get_unpacked_marks(self.obj))
++                self.own_markers.extend(
++                    get_unpacked_marks(self.obj, consider_mro=isinstance(self.obj, type))
++                )
+                 # This assumes that `obj` is called before there is a chance
+                 # to add custom keys to `self.keywords`, so no fear of overriding.
+                 self.keywords.update((mark.name, mark) for mark in self.own_markers)
+@@ -1714,7 +1716,9 @@ class Function(PyobjMixin, nodes.Item):
+         # Note: when FunctionDefinition is introduced, we should change ``originalname``
+         # to a readonly property that returns FunctionDefinition.name.
+ 
+-        self.own_markers.extend(get_unpacked_marks(self.obj))
++        self.own_markers.extend(
++            get_unpacked_marks(self.obj, consider_mro=isinstance(self.obj, type))
++        )
+         if callspec:
+             self.callspec = callspec
+             self.own_markers.extend(callspec.marks)

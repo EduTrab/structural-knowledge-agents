@@ -1,0 +1,31 @@
+diff --git a/sympy/geometry/point.py b/sympy/geometry/point.py
+index 73c20334d0..30dfc77d7f 100755
+--- a/sympy/geometry/point.py
++++ b/sympy/geometry/point.py
+@@ -152,8 +152,25 @@ def __new__(cls, *args, **kwargs):
+                         'warn' or 'ignore'.'''))
+         if any(coords[dim:]):
+             raise ValueError('Nonzero coordinates cannot be removed.')
+-        if any(a.is_number and im(a) for a in coords):
++        # ``im(a)`` returns a symbolic expression for the imaginary part of ``a``.
++        # When ``evaluate`` is ``False`` (e.g., inside ``with evaluate(False):``)
++        # this expression is not automatically simplified to ``0`` for real
++        # numbers – it remains as ``im(1)`` for ``Integer(1)``.  The original
++        # check relied on the truthiness of ``im(a)`` which is ``True`` for any
++        # non‑zero SymPy object, including the unsimplified ``im(1)``.  As a
++        # result, constructing a ``Point`` with real integer coordinates raised
++        # ``ValueError('Imaginary coordinates are not permitted.')`` even though
++        # the coordinates are real.
++        #
++        # The correct condition is to raise only when the imaginary part is
++        # *definitely* non‑zero.  ``im(a).is_zero`` is ``True`` for real numbers
++        # (even when evaluation is disabled) and ``False`` for genuinely
++        # complex numbers such as ``I``.  For expressions where the imaginary part
++        # cannot be determined, ``is_zero`` is ``None`` – in that ambiguous case
++        # we retain the original strict behaviour and raise the error.
++        if any(a.is_number and not im(a).is_zero for a in coords):
+             raise ValueError('Imaginary coordinates are not permitted.')
++
+         if not all(isinstance(a, Expr) for a in coords):
+             raise TypeError('Coordinates must be valid SymPy expressions.')
+ 

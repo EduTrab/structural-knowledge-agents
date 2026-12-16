@@ -1,0 +1,83 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..e138870f0 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,8 +1,12 @@
+ from __future__ import annotations
+ 
++import os
+ import re
+-from typing import TYPE_CHECKING, Any, cast
++from contextlib import contextmanager
++from io import StringIO
++from typing import TYPE_CHECKING, Any, Iterator, cast
+ 
++import docutils.io
+ from docutils import nodes
+ from docutils.parsers.rst import directives
+ from docutils.parsers.rst.directives.admonitions import BaseAdmonition
+@@ -362,6 +366,34 @@ class Only(SphinxDirective):
+             memo.section_level = surrounding_section_level
+ 
+ 
++@contextmanager
++def _read_included_source(filename: str, content: str) -> Iterator[None]:
++    """
++    Yield with a patched docutils FileInput class.
++
++    While this context is active, docutils' Include directive (and any other
++    docutils FileInput reading) will get *content* instead of the content of
++    *filename*.  This allows applying modifications made by handlers of the
++    "source-read" event to included files.
++    """
++    original_file_input = docutils.io.FileInput
++    target = os.path.abspath(filename)
++
++    class IncludeFileInput(docutils.io.FileInput):  # noqa: N801
++        def __init__(self, *args: Any, **kwargs: Any) -> None:
++            super().__init__(*args, **kwargs)
++            if self.source_path and os.path.abspath(self.source_path) == target:
++                # replace the file with the (possibly modified) source
++                self.source = StringIO(content)
++                self.autoclose = False
++
++    docutils.io.FileInput = IncludeFileInput
++    try:
++        yield
++    finally:
++        docutils.io.FileInput = original_file_input
++
++
+ class Include(BaseInclude, SphinxDirective):
+     """
+     Like the standard "Include" directive, but interprets absolute paths
+@@ -376,7 +408,28 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # read the source of the included file and emit the "source-read" event
++        source = self._read_include_source(filename)
++        if source is None:
++            # the file cannot be read (e.g. does not exist),
++            # let docutils report the error
++            return super().run()
++
++        self.env.events.emit('source-read', rel_filename, source)
++        with _read_included_source(filename, source[0]):
++            return super().run()
++
++    def _read_include_source(self, filename: str) -> list[str] | None:
++        encoding = self.options.get(
++            'encoding', self.state.document.settings.input_encoding)
++        error_handler = self.state.document.settings.input_encoding_error_handler
++        try:
++            return [docutils.io.FileInput(source_path=filename,
++                                          encoding=encoding,
++                                          error_handler=error_handler).read()]
++        except (OSError, UnicodeError, LookupError):
++            return None
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

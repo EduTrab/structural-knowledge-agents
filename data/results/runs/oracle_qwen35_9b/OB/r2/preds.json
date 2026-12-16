@@ -1,0 +1,152 @@
+{
+  "sympy__sympy-14248": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-14248",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-7757": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-7757",
+    "model_patch": "diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py\nindex 15f0d66e2..cfc740ef4 100644\n--- a/sphinx/util/inspect.py\n+++ b/sphinx/util/inspect.py\n@@ -521,10 +521,14 @@ def signature_from_str(signature: str) -> inspect.Signature:\n     params = []\n \n     if hasattr(args, \"posonlyargs\"):\n-        for arg in args.posonlyargs:  # type: ignore\n+        for i, arg in enumerate(args.posonlyargs):  # type: ignore\n+            if len(args.args) + len(args.posonlyargs) - i <= len(args.defaults):\n+                default = ast_unparse(args.defaults[-(len(args.args) + len(args.posonlyargs) - i)])\n+            else:\n+                default = Parameter.empty\n             annotation = ast_unparse(arg.annotation) or Parameter.empty\n             params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,\n-                                    annotation=annotation))\n+                                    default=default, annotation=annotation))\n \n     for i, arg in enumerate(args.args):\n         if len(args.args) - i <= len(args.defaults):\n"
+  },
+  "django__django-14155": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-14155",
+    "model_patch": "diff --git a/django/urls/resolvers.py b/django/urls/resolvers.py\nindex 9b00e24509..1ef345b92d 100755\n--- a/django/urls/resolvers.py\n+++ b/django/urls/resolvers.py\n@@ -31,6 +31,13 @@ from .utils import get_callable\n \n class ResolverMatch:\n     def __init__(self, func, args, kwargs, url_name=None, app_names=None, namespaces=None, route=None, tried=None):\n+        # Unwrap functools.partial to get the underlying function\n+        if isinstance(func, functools.partial):\n+            partial_args = func.args\n+            partial_kwargs = func.keywords\n+            func = func.func\n+            args = partial_args + args\n+            kwargs = {**partial_kwargs, **kwargs}\n         self.func = func\n         self.args = args\n         self.kwargs = kwargs\n"
+  },
+  "scikit-learn__scikit-learn-26323": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-26323",
+    "model_patch": "diff --git a/sklearn/compose/_column_transformer.py b/sklearn/compose/_column_transformer.py\nindex 4eddd12b1..65421fc70 100644\n--- a/sklearn/compose/_column_transformer.py\n+++ b/sklearn/compose/_column_transformer.py\n@@ -276,7 +276,7 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):\n         \"\"\"Set the output container when `\"transform\"` and `\"fit_transform\"` are called.\n \n         Calling `set_output` will set the output of all estimators in `transformers`\n-        and `transformers_`.\n+        and `transformers_`, as well as the `remainder` estimator if it is an estimator.\n \n         Parameters\n         ----------\n@@ -303,6 +303,11 @@ class ColumnTransformer(TransformerMixin, _BaseComposition):\n         for trans in transformers:\n             _safe_set_output(trans, transform=transform)\n \n+        # Also set the output for the remainder estimator if it's an estimator\n+        if self.remainder not in {\"passthrough\", \"drop\"}:\n+            if hasattr(self.remainder, \"fit\") or hasattr(self.remainder, \"fit_transform\"):\n+                _safe_set_output(self.remainder, transform=transform)\n+\n         return self\n \n     def get_params(self, deep=True):\n"
+  },
+  "matplotlib__matplotlib-24149": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-24149",
+    "model_patch": "diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py\nindex fdac0f3560..54b905e767 100755\n--- a/lib/matplotlib/axes/_axes.py\n+++ b/lib/matplotlib/axes/_axes.py\n@@ -2180,12 +2180,12 @@ class Axes(_AxesBase):\n             # wrap numpy arrays.\n             try:\n                 x0 = cbook._safe_first_finite(x0)\n-            except (TypeError, IndexError, KeyError):\n+            except (TypeError, IndexError, KeyError, ValueError):\n                 pass\n \n             try:\n                 x = cbook._safe_first_finite(xconv)\n-            except (TypeError, IndexError, KeyError):\n+            except (TypeError, IndexError, KeyError, ValueError):\n                 x = xconv\n \n             delist = False\n@@ -2829,11 +2829,17 @@ class Axes(_AxesBase):\n         \"\"\"\n         # process the unit information\n         if len(xranges):\n-            xdata = cbook._safe_first_finite(xranges)\n+            try:\n+                xdata = cbook._safe_first_finite(xranges)\n+            except ValueError:\n+                xdata = None\n         else:\n             xdata = None\n         if len(yrange):\n-            ydata = cbook._safe_first_finite(yrange)\n+            try:\n+                ydata = cbook._safe_first_finite(yrange)\n+            except ValueError:\n+                ydata = None\n         else:\n             ydata = None\n         self._process_unit_info(\ndiff --git a/lib/matplotlib/cbook/__init__.py b/lib/matplotlib/cbook/__init__.py\nindex 34c6ddb861..8241b2571d 100755\n--- a/lib/matplotlib/cbook/__init__.py\n+++ b/lib/matplotlib/cbook/__init__.py\n@@ -1746,7 +1746,10 @@ def _safe_first_finite(obj, *, skip_nonfinite=True):\n         raise RuntimeError(\"matplotlib does not \"\n                            \"support generators as input\")\n     else:\n-        return next(val for val in obj if safe_isfinite(val))\n+        try:\n+            return next(val for val in obj if safe_isfinite(val))\n+        except StopIteration:\n+            raise ValueError(\"No finite value found in input\")\n \n \n def sanitize_sequence(data):\ndiff --git a/lib/matplotlib/dates.py b/lib/matplotlib/dates.py\nindex 97803c4007..e5fbbf027b 100755\n--- a/lib/matplotlib/dates.py\n+++ b/lib/matplotlib/dates.py\n@@ -1861,7 +1861,7 @@ class DateConverter(units.ConversionInterface):\n \n         try:\n             x = cbook._safe_first_finite(x)\n-        except (TypeError, StopIteration):\n+        except (TypeError, StopIteration, ValueError):\n             pass\n \n         try:\ndiff --git a/lib/matplotlib/units.py b/lib/matplotlib/units.py\nindex 2bcfcaf2eb..608e7c3624 100755\n--- a/lib/matplotlib/units.py\n+++ b/lib/matplotlib/units.py\n@@ -198,7 +198,7 @@ class Registry(dict):\n                 pass\n         try:  # If cache lookup fails, look up based on first element...\n             first = cbook._safe_first_finite(x)\n-        except (TypeError, StopIteration):\n+        except (TypeError, StopIteration, ValueError):\n             pass\n         else:\n             # ... and avoid infinite recursion for pathological iterables for\n"
+  },
+  "pytest-dev__pytest-10356": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "pytest-dev__pytest-10356",
+    "model_patch": "diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py\nindex 800a25c92..866fc9cd9 100644\n--- a/src/_pytest/mark/structures.py\n+++ b/src/_pytest/mark/structures.py\n@@ -356,11 +356,32 @@ class MarkDecorator:\n \n \n def get_unpacked_marks(obj: object) -> Iterable[Mark]:\n-    \"\"\"Obtain the unpacked marks that are stored on an object.\"\"\"\n-    mark_list = getattr(obj, \"pytestmark\", [])\n-    if not isinstance(mark_list, list):\n-        mark_list = [mark_list]\n-    return normalize_mark_list(mark_list)\n+    \"\"\"Obtain the unpacked marks that are stored on an object.\n+\n+    When the object is a class, marks from all classes in the MRO are collected.\n+    \"\"\"\n+    if inspect.isclass(obj):\n+        # Collect marks from all classes in the MRO, in order\n+        seen_names: Set[str] = set()\n+        marks: List[Mark] = []\n+        for cls in obj.__mro__:\n+            # Check if the attribute is directly on this class (not inherited)\n+            if \"pytestmark\" in cls.__dict__:\n+                mark_list = cls.__dict__[\"pytestmark\"]\n+                if not isinstance(mark_list, list):\n+                    mark_list = [mark_list]\n+                for mark in normalize_mark_list(mark_list):\n+                    # Deduplicate by name, preserving MRO order\n+                    if mark.name not in seen_names:\n+                        seen_names.add(mark.name)\n+                        marks.append(mark)\n+        return iter(marks)\n+    else:\n+        # For non-class objects, just get marks directly from the object\n+        mark_list = getattr(obj, \"pytestmark\", [])\n+        if not isinstance(mark_list, list):\n+            mark_list = [mark_list]\n+        return normalize_mark_list(mark_list)\n \n \n def normalize_mark_list(\n"
+  },
+  "sympy__sympy-21847": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-21847",
+    "model_patch": ""
+  },
+  "django__django-13658": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-13658",
+    "model_patch": "diff --git a/django/core/management/__init__.py b/django/core/management/__init__.py\nindex 1ba093e51f..0f99fc7e34 100755\n--- a/django/core/management/__init__.py\n+++ b/django/core/management/__init__.py\n@@ -344,7 +344,9 @@ class ManagementUtility:\n         # Preprocess options to extract --settings and --pythonpath.\n         # These options could affect the commands that are available, so they\n         # must be processed early.\n-        parser = CommandParser(usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)\n+        parser = CommandParser(\n+            prog=self.prog_name,\n+            usage='%(prog)s subcommand [options] [args]', add_help=False, allow_abbrev=False)\n         parser.add_argument('--settings')\n         parser.add_argument('--pythonpath')\n         parser.add_argument('args', nargs='*')  # catch-all\n"
+  },
+  "scikit-learn__scikit-learn-25232": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-25232",
+    "model_patch": "diff --git a/sklearn/impute/_iterative.py b/sklearn/impute/_iterative.py\nindex 1d918bc0c..675fa411f 100644\n--- a/sklearn/impute/_iterative.py\n+++ b/sklearn/impute/_iterative.py\n@@ -117,6 +117,14 @@ class IterativeImputer(_BaseImputer):\n         Which strategy to use to initialize the missing values. Same as the\n         `strategy` parameter in :class:`~sklearn.impute.SimpleImputer`.\n \n+    fill_value : float or str, default=None\n+        When `initial_strategy` is `'constant'`, this value is used to replace\n+        all occurrences of `missing_values` in the initial imputation. If left\n+        to the default, `fill_value` will be 0 when imputing numerical data and\n+        `\"missing_value\"` for strings or object data types.\n+\n+        .. versionadded:: 1.4\n+\n     imputation_order : {'ascending', 'descending', 'roman', 'arabic', \\\n             'random'}, default='ascending'\n         The order in which the features will be imputed. Possible values:\n@@ -289,6 +297,7 @@ class IterativeImputer(_BaseImputer):\n         \"max_value\": [None, Interval(Real, None, None, closed=\"both\"), \"array-like\"],\n         \"verbose\": [\"verbose\"],\n         \"random_state\": [\"random_state\"],\n+        \"fill_value\": \"no_validation\",  # any object is valid\n     }\n \n     def __init__(\n@@ -309,6 +318,7 @@ class IterativeImputer(_BaseImputer):\n         random_state=None,\n         add_indicator=False,\n         keep_empty_features=False,\n+        fill_value=None,\n     ):\n         super().__init__(\n             missing_values=missing_values,\n@@ -328,6 +338,7 @@ class IterativeImputer(_BaseImputer):\n         self.max_value = max_value\n         self.verbose = verbose\n         self.random_state = random_state\n+        self.fill_value = fill_value\n \n     def _impute_one_feature(\n         self,\n@@ -613,6 +624,7 @@ class IterativeImputer(_BaseImputer):\n             self.initial_imputer_ = SimpleImputer(\n                 missing_values=self.missing_values,\n                 strategy=self.initial_strategy,\n+                fill_value=self.fill_value,\n                 keep_empty_features=self.keep_empty_features,\n             )\n             X_filled = self.initial_imputer_.fit_transform(X)\n"
+  },
+  "matplotlib__matplotlib-13989": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-13989",
+    "model_patch": "diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py\nindex 4b73d5229..bc5461ad9 100644\n--- a/lib/matplotlib/axes/_axes.py\n+++ b/lib/matplotlib/axes/_axes.py\n@@ -6686,7 +6686,7 @@ optional.\n \n         density = bool(density) or bool(normed)\n         if density and not stacked:\n-            hist_kwargs = dict(density=density)\n+            hist_kwargs['density'] = density\n \n         # List to store all the top coordinates of the histograms\n         tops = []\n"
+  },
+  "django__django-15741": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-15741",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-8548": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-8548",
+    "model_patch": ""
+  },
+  "sympy__sympy-13877": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-13877",
+    "model_patch": ""
+  },
+  "astropy__astropy-14369": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "astropy__astropy-14369",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-24627": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-24627",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-14496": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-14496",
+    "model_patch": "    References\n    ----------\n    .. [1] Ankerst, Mihael, Markus M. Breunig, Hans-Peter Kriegel,\n       and J\u00f6rg Sander. \"OPTICS: ordering points to identify the clustering\n       structure.\" ACM SIGMOD Record 28, no. 2 (1999): 49-60.\n    \"\"\"\n    n_samples = X.shape[0]\n    _validate_size(min_samples, n_samples, 'min_samples')\n    if min_samples <= 1:\n        min_samples = int(max(2, min_samples * n_samples))\n    else:\n        min_samples = int(min_samples)\n\n    # Start all points as 'unprocessed' ##\n    reachability_ = np.empty(n_samples)\n    reachability_.fill(np.inf)\n    predecessor_ = np.empty(n_samples, dtype=int)\n    predecessor_.fill(-1)\n\n    nbrs = NearestNeighbors(n_neighbors=min_samples,\n"
+  },
+  "sphinx-doc__sphinx-7454": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-7454",
+    "model_patch": ""
+  },
+  "django__django-13212": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-13212",
+    "model_patch": ""
+  },
+  "pytest-dev__pytest-5787": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "pytest-dev__pytest-5787",
+    "model_patch": ""
+  },
+  "django__django-16801": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-16801",
+    "model_patch": "diff --git a/django/db/models/fields/files.py b/django/db/models/fields/files.py\nindex 7f8eb128e1..c029a759be 100644\n--- a/django/db/models/fields/files.py\n+++ b/django/db/models/fields/files.py\n@@ -441,7 +441,7 @@ class ImageField(FileField):\n         # after their corresponding image field don't stay cleared by\n         # Model.__init__, see bug #11196.\n         # Only run post-initialization dimension update on non-abstract models\n-        if not cls._meta.abstract:\n+        if not cls._meta.abstract and (self.width_field or self.height_field):\n             signals.post_init.connect(self.update_dimension_fields, sender=cls)\n \n     def update_dimension_fields(self, instance, force=False, *args, **kwargs):\n"
+  },
+  "sphinx-doc__sphinx-7910": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-7910",
+    "model_patch": "diff --git a/sphinx/ext/napoleon/__init__.py b/sphinx/ext/napoleon/__init__.py\nindex 10b1ff3a3..73ac80d97 100644\n--- a/sphinx/ext/napoleon/__init__.py\n+++ b/sphinx/ext/napoleon/__init__.py\n@@ -438,7 +438,9 @@ def _skip_member(app: Sphinx, what: str, name: str, obj: Any,\n                         mod_path = cls_path.split('.')\n                         cls = functools.reduce(getattr, mod_path, mod)\n                     else:\n-                        cls = obj.__globals__[cls_path]\n+                        import importlib\n+                        mod = importlib.import_module(obj.__module__)\n+                        cls = getattr(mod, cls_path)\n                 except Exception:\n                     cls_is_owner = False\n                 else:\n"
+  },
+  "sympy__sympy-22714": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-22714",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-11510": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-11510",
+    "model_patch": ""
+  },
+  "scikit-learn__scikit-learn-13124": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "scikit-learn__scikit-learn-13124",
+    "model_patch": ""
+  },
+  "sphinx-doc__sphinx-9602": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sphinx-doc__sphinx-9602",
+    "model_patch": "diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py\nindex 9875a9f4b..e099eed44 100644\n--- a/sphinx/domains/python.py\n+++ b/sphinx/domains/python.py\n@@ -109,13 +109,17 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr\n \n def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:\n     \"\"\"Parse type annotation.\"\"\"\n-    def unparse(node: ast.AST) -> List[Node]:\n+    class _LiteralText(nodes.Text):\n+        \"\"\"A subclass of Text for literal values that should not be converted to cross-references.\"\"\"\n+        pass\n+\n+    def unparse(node: ast.AST, literal_context: bool = False) -> List[Node]:\n         if isinstance(node, ast.Attribute):\n-            return [nodes.Text(\"%s.%s\" % (unparse(node.value)[0], node.attr))]\n+            return [nodes.Text(\"%s.%s\" % (unparse(node.value, literal_context)[0], node.attr))]\n         elif isinstance(node, ast.BinOp):\n-            result: List[Node] = unparse(node.left)\n-            result.extend(unparse(node.op))\n-            result.extend(unparse(node.right))\n+            result: List[Node] = unparse(node.left, literal_context)\n+            result.extend(unparse(node.op, literal_context))\n+            result.extend(unparse(node.right, literal_context))\n             return result\n         elif isinstance(node, ast.BitOr):\n             return [nodes.Text(' '), addnodes.desc_sig_punctuation('', '|'), nodes.Text(' ')]\n@@ -123,11 +127,14 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod\n             if node.value is Ellipsis:\n                 return [addnodes.desc_sig_punctuation('', \"...\")]\n             else:\n-                return [nodes.Text(node.value)]\n+                if literal_context:\n+                    return [_LiteralText(str(node.value))]\n+                else:\n+                    return [nodes.Text(node.value)]\n         elif isinstance(node, ast.Expr):\n-            return unparse(node.value)\n+            return unparse(node.value, literal_context)\n         elif isinstance(node, ast.Index):\n-            return unparse(node.value)\n+            return unparse(node.value, literal_context)\n         elif isinstance(node, ast.List):\n             result = [addnodes.desc_sig_punctuation('', '[')]\n             if node.elts:\n@@ -135,26 +142,32 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod\n                 # last element of result if the for-loop was run at least\n                 # once\n                 for elem in node.elts:\n-                    result.extend(unparse(elem))\n+                    result.extend(unparse(elem, literal_context))\n                     result.append(addnodes.desc_sig_punctuation('', ', '))\n                 result.pop()\n             result.append(addnodes.desc_sig_punctuation('', ']'))\n             return result\n         elif isinstance(node, ast.Module):\n-            return sum((unparse(e) for e in node.body), [])\n+            return sum((unparse(e, literal_context) for e in node.body), [])\n         elif isinstance(node, ast.Name):\n             return [nodes.Text(node.id)]\n         elif isinstance(node, ast.Subscript):\n-            result = unparse(node.value)\n+            # If the value is Literal (either Name or Attribute), set literal_context to True for the slice\n+            literal_ctx = literal_context\n+            if isinstance(node.value, ast.Name) and node.value.id == 'Literal':\n+                literal_ctx = True\n+            elif isinstance(node.value, ast.Attribute) and node.value.attr == 'Literal':\n+                literal_ctx = True\n+            result = unparse(node.value, literal_ctx)\n             result.append(addnodes.desc_sig_punctuation('', '['))\n-            result.extend(unparse(node.slice))\n+            result.extend(unparse(node.slice, literal_ctx))\n             result.append(addnodes.desc_sig_punctuation('', ']'))\n             return result\n         elif isinstance(node, ast.Tuple):\n             if node.elts:\n                 result = []\n                 for elem in node.elts:\n-                    result.extend(unparse(elem))\n+                    result.extend(unparse(elem, literal_context))\n                     result.append(addnodes.desc_sig_punctuation('', ', '))\n                 result.pop()\n             else:\n@@ -179,13 +192,14 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod\n         tree = ast_parse(annotation)\n         result = unparse(tree)\n         for i, node in enumerate(result):\n-            if isinstance(node, nodes.Text) and node.strip():\n+            if isinstance(node, nodes.Text) and not isinstance(node, _LiteralText) and node.strip():\n                 result[i] = type_to_xref(str(node), env)\n         return result\n     except SyntaxError:\n         return [type_to_xref(annotation, env)]\n \n \n+\n def _parse_arglist(arglist: str, env: BuildEnvironment = None) -> addnodes.desc_parameterlist:\n     \"\"\"Parse a list of arguments using AST parser\"\"\"\n     params = addnodes.desc_parameterlist(arglist)\n"
+  },
+  "django__django-12325": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "django__django-12325",
+    "model_patch": ""
+  },
+  "astropy__astropy-13579": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "astropy__astropy-13579",
+    "model_patch": ""
+  },
+  "matplotlib__matplotlib-23314": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "matplotlib__matplotlib-23314",
+    "model_patch": ""
+  },
+  "sympy__sympy-12419": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-12419",
+    "model_patch": ""
+  },
+  "sympy__sympy-12489": {
+    "model_name_or_path": "hosted_vllm/Qwen/Qwen3.5-9B",
+    "instance_id": "sympy__sympy-12489",
+    "model_patch": ""
+  }
+}

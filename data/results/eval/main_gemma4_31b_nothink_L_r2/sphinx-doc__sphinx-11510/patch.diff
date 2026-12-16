@@ -1,0 +1,60 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..d58bcca89 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -369,15 +369,52 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
+ 
++        # Trigger source-read event
++        docname = rel_filename
++        for suffix in self.config.source_suffix:
++            if docname.endswith(suffix):
++                docname = docname.removesuffix(suffix)
++                break
++
++        try:
++            with open(filename, 'r', encoding='utf-8') as f:
++                content = f.read()
++        except Exception:
++            # Let super().run() handle the error
++            return super().run()
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        modified_content = arg[0]
++
++        if modified_content == content:
++            return super().run()
++
++        import tempfile
++        import os
++        fd, temp_path = tempfile.mkstemp(suffix='.rst')
++        try:
++            with os.fdopen(fd, 'w', encoding='utf-8') as tmp:
++                tmp.write(modified_content)
++
++            # Ensure the original file is still recorded as a dependency
++            self.state.document.settings.record_dependencies.add(filename)
++
++            original_arg = self.arguments[0]
++            self.arguments[0] = temp_path
++            try:
++                return super().run()
++            finally:
++                self.arguments[0] = original_arg
++        finally:
++            os.remove(temp_path)
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:
+     directives.register_directive('toctree', TocTree)

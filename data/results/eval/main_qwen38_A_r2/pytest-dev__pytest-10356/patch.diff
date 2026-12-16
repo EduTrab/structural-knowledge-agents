@@ -1,0 +1,65 @@
+diff --git a/changelog/10755.bugfix.rst b/changelog/10755.bugfix.rst
+new file mode 100644
+index 000000000..fb67d33e5
+--- /dev/null
++++ b/changelog/10755.bugfix.rst
+@@ -0,0 +1 @@
++Fixed a bug where markers applied to multiple base classes of a test class would be dropped, so that only the marker of the first base class (in the MRO) was preserved. Now all markers from all base classes are collected, deduplicated appropriately.
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 3db877506..265726357 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -272,6 +272,25 @@ def pytest_pycollect_makeitem(
+     return None
+ 
+ 
++def _dedupe_by_identity_preserving_order(
++    marks: Iterable[Mark],
++) -> List[Mark]:
++    """Deduplicate marks by object identity, preserving the first occurrence.
++
++    Marks inherited from base classes are stored as the same :class:`Mark`
++    object in every subclass, so we can use identity to avoid reporting the
++    same inherited mark more than once.
++    """
++    seen: Set[int] = set()
++    result: List[Mark] = []
++    for mark in marks:
++        key = id(mark)
++        if key not in seen:
++            seen.add(key)
++            result.append(mark)
++    return result
++
++
+ class PyobjMixin(nodes.Node):
+     """this mix-in inherits from Node to carry over the typing information
+ 
+@@ -311,7 +330,26 @@ class PyobjMixin(nodes.Node):
+             # XXX evil hack
+             # used to avoid Function marker duplication
+             if self._ALLOW_MARKERS:
+-                self.own_markers.extend(get_unpacked_marks(self.obj))
++                if isinstance(self.obj, type):
++                    # For classes, collect the marks from every class in the
++                    # MRO so that marks from multiple base classes are all
++                    # preserved instead of only the first one (see #10755).
++                    # ``store_mark`` copies the same
++                    # :class:`~_pytest.mark.structures.Mark` objects from base
++                    # classes into the subclasses' ``pytestmark`` lists, so we
++                    # deduplicate by identity to avoid reporting the same
++                    # inherited mark more than once.
++                    mark_objects: List[object] = []
++                    for cls in self.obj.__mro__:
++                        mark_list = getattr(cls, "pytestmark", [])
++                        if not isinstance(mark_list, list):
++                            mark_list = [mark_list]
++                        mark_objects.extend(normalize_mark_list(mark_list))
++                    self.own_markers.extend(
++                        _dedupe_by_identity_preserving_order(mark_objects)
++                    )
++                else:
++                    self.own_markers.extend(get_unpacked_marks(self.obj))
+                 # This assumes that `obj` is called before there is a chance
+                 # to add custom keys to `self.keywords`, so no fear of overriding.
+                 self.keywords.update((mark.name, mark) for mark in self.own_markers)

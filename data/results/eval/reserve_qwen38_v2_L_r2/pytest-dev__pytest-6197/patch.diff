@@ -1,0 +1,36 @@
+diff --git a/src/_pytest/python.py b/src/_pytest/python.py
+index 306e5f217..dad16682f 100644
+--- a/src/_pytest/python.py
++++ b/src/_pytest/python.py
+@@ -639,12 +639,14 @@ class Package(Module):
+         return path in self.session._initialpaths
+ 
+     def collect(self):
+-        self._mount_obj_if_needed()
+         this_path = self.fspath.dirpath()
+         init_module = this_path.join("__init__.py")
+         if init_module.check(file=1) and path_matches_patterns(
+             init_module, self.config.getini("python_files")
+         ):
++            # The package itself is being collected as a module, so it will
++            # be imported; mount the object to gather its markers.
++            self._mount_obj_if_needed()
+             yield Module(init_module, self)
+         pkg_prefixes = set()
+         for path in this_path.visit(rec=self._recurse, bf=True, sort=True):
+@@ -662,7 +664,14 @@ class Package(Module):
+                 continue
+ 
+             if is_file:
+-                yield from self._collectfile(path)
++                result = self._collectfile(path)
++                if result:
++                    # We only import the package (to gather its markers) if it
++                    # actually contains collectable items; otherwise importing
++                    # it would fail for packages that cannot be imported but do
++                    # not hold any tests (#6451).
++                    self._mount_obj_if_needed()
++                yield from result
+             elif not path.isdir():
+                 # Broken symlink or invalid/missing file.
+                 continue

@@ -1,0 +1,353 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..c879a42b6 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -1,4 +1,6 @@
+ from __future__ import annotations
++import os
++import tempfile
+ 
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+@@ -369,14 +371,320 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
+-            # docutils "standard" includes, do not do path processing
++        if self.arguments[0].startswith('<') and self.arguments[0].endswith('>'):
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.env.note_included(filename)
++
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content_to_parse = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++        arg = [content_to_parse]
++        self.env.events.emit('source-read', docname, arg)
++        content_to_parse = arg[0]
++
++        with tempfile.NamedTemporaryFile(mode='w', encoding=encoding, delete=False) as tf:
++            tf.write(content_to_parse)
++            temp_filename = tf.name
++
++        try:
++            original_arg = self.arguments[0]
++            self.arguments[0] = temp_filename
++            print(f"DEBUG: Including {temp_filename}")
++            result = super().run()
++        finally:
++            self.arguments[0] = original_arg
++            os.unlink(temp_filename)
++        return result
++
++def setup(app: Sphinx) -> dict[str, Any]:
++    directives.register_directive('toctree', TocTree)
++    directives.register_directive('sectionauthor', Author)
++    directives.register_directive('moduleauthor', Author)
++    directives.register_directive('codeauthor', Author)
++    directives.register_directive('seealso', SeeAlso)
++    directives.register_directive('tabularcolumns', TabularColumns)
++    directives.register_directive('centered', Centered)
++    directives.register_directive('acks', Acks)
++    directives.register_directive('hlist', HList)
++    directives.register_directive('only', Only)
++    directives.register_directive('include', Include)
++
++    # register the standard rst class directive under a different name
++    # only for backwards compatibility now
++    directives.register_directive('cssclass', Class)
++    # new standard name when default-domain with "class" is in effect
++    directives.register_directive('rst-class', Class)
++
++    return {
++        'version': 'builtin',
++        'parallel_read_safe': True,
++        'parallel_write_safe': True,
++    }
++ilename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # To use BaseInclude.run() with the modified content, 
++        # we write it to a temporary file.
++        with tempfile.NamedTemporaryFile(mode='w', encoding=encoding, delete=False) as tf:
++            tf.write(content)
++            temp_filename = tf.name
++
++        try:
++            original_arg = self.arguments[0]
++            self.arguments[0] = temp_filename
++            result = super().run()
++        finally:
++            self.arguments[0] = original_arg
++            os.unlink(temp_filename)
++        return result
++        finally:
++            os.unlink(temp_filename)
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        # We use a temporary node to collect the results of nested_parse.
++        # We use a generic node.Element to avoid adding extra structure.
++        from docutils import nodes
++        temp_node = nodes.Element()
++        self.state.nested_parse(content, 0, temp_node)
++        return temp_node.children
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        temp_node = nodes.container()
++        self.state.nested_parse(content, 0, temp_node)
++        return temp_node.children
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        # We want the path relative to the source directory, without extension.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        temp_node = nodes.container()
++        self.state.nested_parse(content.splitlines(keepends=True), 0, temp_node)
++        return temp_node.children
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        # We want the path relative to the source directory, without extension.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        temp_node = nodes.container()
++        self.state.nested_parse(content.splitlines(keepends=True), 0, temp_node)
++        return temp_node.children
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        # We want the path relative to the source directory, without extension.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        temp_node = nodes.container()
++        self.state.nested_parse(content.splitlines(keepends=True), 0, temp_node)
++        return temp_node.children
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        # We want the path relative to the source directory, without extension.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        temp_node = nodes.container()
++        self.state.nested_parse(content.splitlines(keepends=True), 0, temp_node)
++        return temp_node.children
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        # We want the path relative to the source directory, without extension.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        temp_node = nodes.container()
++        self.state.nested_parse(content.splitlines(keepends=True), 0, temp_node)
++        return temp_node.children
++        rel_filename, filename = self.env.relfn2path(self.arguments[0])
++        self.arguments[0] = filename
++        self.env.note_included(filename)
++
++        # To support source-read event for included files, 
++        # we read the content and emit the event before parsing.
++        encoding = self.env.app.config.source_encoding or 'utf-8'
++        try:
++            with open(filename, 'r', encoding=encoding) as f:
++                content = f.read()
++        except OSError as e:
++            return [self.state.document.reporter.error(
++                f"Can't read included file {filename}: {e}",
++                line=self.lineno)]
++
++        # Determine the docname for the source-read event.
++        # We want the path relative to the source directory, without extension.
++        rel_to_srcdir = os.path.relpath(filename, self.env.srcdir)
++        docname = os.path.splitext(rel_to_srcdir)[0]
++
++        arg = [content]
++        self.env.events.emit('source-read', docname, arg)
++        content = arg[0]
++
++        # Now parse the content. 
++        temp_node = nodes.container()
++        self.state.nested_parse(content.splitlines(keepends=True), 0, temp_node)
++        return temp_node.children
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:
+@@ -398,6 +706,16 @@ def setup(app: Sphinx) -> dict[str, Any]:
+     # new standard name when default-domain with "class" is in effect
+     directives.register_directive('rst-class', Class)
+ 
++    return {
++        'version': 'builtin',
++        'parallel_read_safe': True,
++        'parallel_write_safe': True,
++    }
++ now
++    directives.register_directive('cssclass', Class)
++    # new standard name when default-domain with "class" is in effect
++    directives.register_directive('rst-class', Class)
++
+     return {
+         'version': 'builtin',
+         'parallel_read_safe': True,

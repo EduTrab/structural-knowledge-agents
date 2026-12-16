@@ -1,0 +1,21 @@
+diff --git a/sympy/matrices/matrices.py b/sympy/matrices/matrices.py
+index 97cde62e2..eb001e7d1 100644
+--- a/sympy/matrices/matrices.py
++++ b/sympy/matrices/matrices.py
+@@ -422,8 +422,15 @@ def det(self, method="bareiss"):
+                    - self[0, 0] * self[1, 2] * self[2, 1]
+                    - self[0, 1] * self[1, 0] * self[2, 2])
+ 
++        # ``bareiss`` is the default algorithm because it usually gives the smallest expression for dense symbolic matrices.  However, there are pathological cases (see the issue described in the PR title) where the Bareiss implementation can raise a ``TypeError`` due to an "Invalid NaN comparison" deep inside ``factor_terms``.  This occurs for certain symbolic entries that cause a temporary NaN during the cancellation step.
++
++        # To make ``Matrix.det`` robust we attempt the Bareiss algorithm and, if any exception is raised, fall back to the LU2011based determinant which does not suffer from the same problem.  The fallback is safe for all matrix types because ``_eval_det_lu`` works with symbolic entries.
+         if method == "bareiss":
+-            return self._eval_det_bareiss()
++            try:
++                return self._eval_det_bareiss()
++            except Exception:
++                # Gracefully degrade to LU decomposition when Bareiss fails.
++                return self._eval_det_lu()
+         elif method == "berkowitz":
+             return self._eval_det_berkowitz()
+         elif method == "lu":

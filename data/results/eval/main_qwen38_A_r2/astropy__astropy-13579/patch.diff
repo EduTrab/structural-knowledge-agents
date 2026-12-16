@@ -1,0 +1,74 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..9458cf093 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -244,19 +244,57 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
+-        world_arrays_new = []
+-        iworld_curr = -1
+-        for iworld in range(self._wcs.world_n_dim):
+-            if iworld in self._world_keep:
+-                iworld_curr += 1
+-                world_arrays_new.append(world_arrays[iworld_curr])
+-            else:
+-                world_arrays_new.append(1.)
+-
+-        world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+-        pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))
+ 
+-        for ipixel in range(self._wcs.pixel_n_dim):
++        n_world = self._wcs.world_n_dim
++        n_pixel = self._wcs.pixel_n_dim
++
++        # The pixel and world dimensions that have been sliced out
++        dropped_pixel = [ip for ip in range(n_pixel)
++                         if isinstance(self._slices_pixel[ip], numbers.Integral)]
++        dropped_world = [iw for iw in range(n_world) if iw not in self._world_keep]
++
++        def build_world(dropped_values):
++            # Assemble the full world coordinates of the underlying WCS from the
++            # world coordinates of the sliced WCS and the values for the
++            # dropped (sliced out) world dimensions.
++            full_world = [None] * n_world
++            j = 0
++            for iw in range(n_world):
++                if iw in self._world_keep:
++                    full_world[iw] = world_arrays[j]
++                    j += 1
++                else:
++                    full_world[iw] = dropped_values.pop(0)
++            return full_world
++
++        # Determine the values of the dropped world dimensions. These are the
++        # world coordinates that correspond to the pixel locations that were
++        # sliced out. In the general case, where the axes can be correlated,
++        # the value of a dropped world dimension depends on all the world
++        # coordinates, so we find it with a simple fixed point iteration.
++        dropped_values = [0.] * len(dropped_world)
++        if dropped_world:
++            for _ in range(20):
++                full_world = build_world(list(dropped_values))
++                full_world = list(np.broadcast_arrays(*full_world))
++                full_pixels = list(self._wcs.world_to_pixel_values(*full_world))
++                # Force the dropped pixel dimensions to the sliced out
++                # pixel locations.
++                for ip in dropped_pixel:
++                    full_pixels[ip] = self._slices_pixel[ip]
++                full_world_2 = list(self._wcs.pixel_to_world_values(*full_pixels))
++                new_dropped = [full_world_2[iw] for iw in dropped_world]
++                if all(np.allclose(d, nd, rtol=1e-13, atol=1e-13)
++                       for d, nd in zip(dropped_values, new_dropped)):
++                    dropped_values = new_dropped
++                    break
++                dropped_values = new_dropped
++
++        full_world = build_world(list(dropped_values))
++        full_world = list(np.broadcast_arrays(*full_world))
++        pixel_arrays = list(self._wcs.world_to_pixel_values(*full_world))
++
++        for ipixel in range(n_pixel):
+             if isinstance(self._slices_pixel[ipixel], slice) and self._slices_pixel[ipixel].start is not None:
+                 pixel_arrays[ipixel] -= self._slices_pixel[ipixel].start
+ 

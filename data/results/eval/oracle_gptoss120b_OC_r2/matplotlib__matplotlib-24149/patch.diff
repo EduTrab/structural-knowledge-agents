@@ -1,0 +1,35 @@
+diff --git a/lib/matplotlib/axes/_axes.py b/lib/matplotlib/axes/_axes.py
+index fdac0f3560..78c76bc590 100755
+--- a/lib/matplotlib/axes/_axes.py
++++ b/lib/matplotlib/axes/_axes.py
+@@ -2178,14 +2178,28 @@ class Axes(_AxesBase):
+             # We can't just cast x0 and dx to numpy arrays because that
+             # removes the units from unit packages like `pint` that
+             # wrap numpy arrays.
++            # ``_safe_first_finite`` raises ``StopIteration`` when the input
++            # sequence contains only non-finite values (e.g. all ``nan``). The
++            # original implementation only caught ``TypeError``, ``IndexError``
++            # and ``KeyError`` which meant that a bar plot with ``nan`` x
++            # positions caused a ``StopIteration`` to propagate out of this
++            # helper, ultimately bubbling up as the error observed in the PR.
++            # By also catching ``StopIteration`` we fall back to the original
++            # ``x0`` value (which will be an ``nan`` array) so that the
++            # subsequent width conversion correctly yields ``nan`` instead of
++            # raising.
+             try:
+                 x0 = cbook._safe_first_finite(x0)
+-            except (TypeError, IndexError, KeyError):
++            except (TypeError, IndexError, KeyError, StopIteration):
++                # If we cannot find a finite element, keep ``x0`` as-is.
+                 pass
+ 
+             try:
+                 x = cbook._safe_first_finite(xconv)
+-            except (TypeError, IndexError, KeyError):
++            except (TypeError, IndexError, KeyError, StopIteration):
++                # ``xconv`` may be all ``nan`` — in that case we keep the
++                # original (nan) array for ``x`` so that width calculations
++                # continue without error.
+                 x = xconv
+ 
+             delist = False

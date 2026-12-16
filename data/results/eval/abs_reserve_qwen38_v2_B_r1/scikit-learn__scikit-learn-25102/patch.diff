@@ -1,0 +1,75 @@
+diff --git a/sklearn/utils/_set_output.py b/sklearn/utils/_set_output.py
+index 335773c6a..3ae6ce1bc 100644
+--- a/sklearn/utils/_set_output.py
++++ b/sklearn/utils/_set_output.py
+@@ -12,6 +12,7 @@ def _wrap_in_pandas_container(
+     *,
+     columns,
+     index=None,
++    dtypes=None,
+ ):
+     """Create a Pandas DataFrame.
+ 
+@@ -36,6 +37,14 @@ def _wrap_in_pandas_container(
+     index : array-like, default=None
+         Index for data.
+ 
++    dtypes : dict-like, default=None
++        A mapping from a column name to a numpy dtype. If provided, the newly
++        created DataFrame will try to cast the corresponding columns to the
++        given dtypes. This allows transformers that do not modify the values of
++        the input to preserve the dtypes of the original input. Casting a
++        column that fails (e.g. because the values are incompatible with the
++        target dtype) is ignored and the column keeps its default dtype.
++
+     Returns
+     -------
+     dataframe : DataFrame
+@@ -59,7 +68,38 @@ def _wrap_in_pandas_container(
+             data_to_wrap.index = index
+         return data_to_wrap
+ 
+-    return pd.DataFrame(data_to_wrap, index=index, columns=columns)
++    output = pd.DataFrame(data_to_wrap, index=index, columns=columns)
++
++    if dtypes is not None:
++        # Preserve the dtypes of the original input for the columns that are
++        # present in `dtypes`. This is only applied when `data_to_wrap` is not
++        # already a DataFrame (i.e. a numpy array).
++        #
++        # A column is only cast to its original dtype if the values are
++        # compatible with that dtype (i.e. the cast does not modify the values)
++        # so that the output of a transformer that does modify the input values
++        # is not silently corrupted. Object and string dtypes are not cast
++        # because the transformed values are generally not strings.
++        for col in output.columns:
++            if col not in dtypes:
++                continue
++            dtype = dtypes[col]
++            if pd.api.types.is_object_dtype(dtype) or pd.api.types.is_string_dtype(
++                dtype
++            ):
++                continue
++            try:
++                new_col = output[col].astype(dtype)
++            except (TypeError, ValueError):
++                # The values are not compatible with the original dtype.
++                # Keep the default dtype in that case.
++                continue
++            if not (new_col == output[col]).all():
++                # The cast would modify the values; keep the default dtype.
++                continue
++            output[col] = new_col
++
++    return output
+ 
+ 
+ def _get_output_config(method, estimator=None):
+@@ -131,6 +171,7 @@ def _wrap_data_with_container(method, data_to_wrap, original_input, estimator):
+         data_to_wrap=data_to_wrap,
+         index=getattr(original_input, "index", None),
+         columns=estimator.get_feature_names_out,
++        dtypes=getattr(original_input, "dtypes", None),
+     )
+ 
+ 

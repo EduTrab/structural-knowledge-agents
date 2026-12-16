@@ -1,0 +1,38 @@
+diff --git a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+index d7605b078..d6d1b95bf 100644
+--- a/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
++++ b/astropy/wcs/wcsapi/wrappers/sliced_wcs.py
+@@ -244,6 +244,24 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+ 
+     def world_to_pixel_values(self, *world_arrays):
+         world_arrays = tuple(map(np.asanyarray, world_arrays))
++
++        if not all(i in self._world_keep for i in range(self._wcs.world_n_dim)):
++            # Some world dimensions have been dropped, so we need to compute
++            # the corresponding world values for the dropped pixel dimensions.
++            # We set the kept pixel dimensions to 0 and the dropped pixel
++            # dimensions to their fixed (slice) values, then compute the world
++            # values, which we use for the dropped world dimensions. This is
++            # much more robust than assuming a fixed value (such as 1.).
++            pixels_for_dropped = []
++            for ipix in range(self._wcs.pixel_n_dim):
++                if ipix in self._pixel_keep:
++                    pixels_for_dropped.append(0.)
++                else:
++                    pixels_for_dropped.append(float(self._slices_pixel[ipix]))
++            world_for_dropped = self._wcs.pixel_to_world_values(*pixels_for_dropped)
++            if not isinstance(world_for_dropped, tuple):
++                world_for_dropped = (world_for_dropped,)
++
+         world_arrays_new = []
+         iworld_curr = -1
+         for iworld in range(self._wcs.world_n_dim):
+@@ -251,7 +269,7 @@ class SlicedLowLevelWCS(BaseWCSWrapper):
+                 iworld_curr += 1
+                 world_arrays_new.append(world_arrays[iworld_curr])
+             else:
+-                world_arrays_new.append(1.)
++                world_arrays_new.append(world_for_dropped[iworld])
+ 
+         world_arrays_new = np.broadcast_arrays(*world_arrays_new)
+         pixel_arrays = list(self._wcs.world_to_pixel_values(*world_arrays_new))

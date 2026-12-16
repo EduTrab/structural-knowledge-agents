@@ -1,0 +1,84 @@
+diff --git a/django/utils/formats.py b/django/utils/formats.py
+index 3f38322d84..1ade6e0528 100644
+--- a/django/utils/formats.py
++++ b/django/utils/formats.py
+@@ -98,6 +98,15 @@ def get_format_modules(lang=None):
+ 
+ 
+ def get_format(format_type, lang=None, use_l10n=None):
++    print(f"DEBUG: format_type is {format_type} (type: {type(format_type)})")
++    if callable(format_type):
++        format_type = format_type()
++    print(f"DEBUG: format_type after check is {format_type} (type: {type(format_type)})")
++    print("DEBUG: get_format called")
++    if callable(format_type):
++        format_type = format_type()
++    if callable(format_type):
++        format_type = format_type()
+     """
+     For a specific format type, return the format for the current
+     language (locale). Default to the format in the settings.
+diff --git a/django/utils/formats.py.tmp b/django/utils/formats.py.tmp
+new file mode 100644
+index 0000000000..e69de29bb2
+diff --git a/fix_get_format.py b/fix_get_format.py
+new file mode 100644
+index 0000000000..e010cdff85
+--- /dev/null
++++ b/fix_get_format.py
+@@ -0,0 +1,10 @@
++import django.utils.formats
++
++original_get_format = django.utils.formats.get_format
++
++def new_get_format(format_type, lang=None, use_l10n=None):
++    if callable(format_type):
++        format_type = format_type()
++    return original_get_format(format_type, lang=lang, use_l10n=use_l10n)
++
++django.utils.formats.get_format = new_get_format
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 0000000000..7ccc38d372
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,39 @@
++import sys
++from django.utils.functional import lazy
++from django.utils.formats import get_format
++from unittest.mock import MagicMock
++import django.conf
++from django.conf import settings
++
++# Set up a minimal Django configuration
++if not settings.configured:
++    settings.configure(
++        USE_L10N=True,
++        FORMAT_MODULE_PATH=[],
++    )
++
++# Mock get_format_modules to return a module with an attribute
++mock_module = MagicMock()
++mock_module.DATE_FORMAT = "some_format"
++import django.utils.formats
++django.utils.formats.get_format_modules = MagicMock(return_value=[mock_module])
++
++# Mock settings.FORMAT_SETTINGS
++settings.FORMAT_SETTINGS = set()
++
++def get_string_func():
++    return "DATE_FORMAT"
++
++lazy_string = lazy(get_string_func, str)
++
++print(f"Is lazy_string callable? {callable(lazy_string)}")
++print(f"lazy_string() result: {lazy_string()}")
++
++try:
++    # This should trigger the error: getattr(): attribute name must be string
++    # because format_type will be a lazy object.
++    get_format(lazy_string)
++except TypeError as e:
++    print(f"Caught expected error: {e}")
++except Exception as e:
++    print(f"Caught unexpected error: {type(e).__name__}: {e}")

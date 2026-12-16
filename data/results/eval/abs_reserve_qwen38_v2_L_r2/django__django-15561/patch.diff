@@ -1,0 +1,29 @@
+diff --git a/django/db/backends/sqlite3/schema.py b/django/db/backends/sqlite3/schema.py
+index b3a2f4282b..3d5ea829d6 100644
+--- a/django/db/backends/sqlite3/schema.py
++++ b/django/db/backends/sqlite3/schema.py
+@@ -126,6 +126,24 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
+         old_field_name = old_field.name
+         table_name = model._meta.db_table
+         _, old_column_name = old_field.get_attname_column()
++        # Some changes don't require SQL at SQLite's level.
++        old_db_params = old_field.db_parameters(connection=self.connection)
++        new_db_params = new_field.db_parameters(connection=self.connection)
++        if (
++            old_field.column == new_field.column
++            and old_field.db_index == new_field.db_index
++            and old_db_params["check"] == new_db_params["check"]
++            and self.column_sql(model, old_field)
++            == self.column_sql(model, new_field)
++            and self.column_sql(model, old_field, include_default=True)
++            == self.column_sql(model, new_field, include_default=True)
++            and old_db_params["type"] is not None
++            and not (
++                old_field.remote_field and old_field.db_constraint
++                or new_field.remote_field and new_field.db_constraint
++            )
++        ):
++            return
+         if (
+             new_field.name != old_field_name
+             and not self.connection.features.supports_atomic_references_rename

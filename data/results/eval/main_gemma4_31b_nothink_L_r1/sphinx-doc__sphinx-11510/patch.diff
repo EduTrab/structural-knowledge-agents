@@ -1,0 +1,304 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..9e15bb1be 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -369,14 +369,117 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if self.arguments[0].startswith('<') and            self.arguments[0].endswith('>'):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+-        self.arguments[0] = filename
+-        self.env.note_included(filename)
+-        return super().run()
++        
++        try:
++            with open(filename, 'r', encoding=self.env.config.source_encoding) as f:
++                content = f.read()
++        except Exception:
++            self.arguments[0] = filename
++            return super().run()
++
++        # Emit "source-read" event
++        arg = [content]
++        self.env.events.emit('source-read', rel_filename, arg)
++        content = arg[0]
++
++        # Now we handle the options. 
++        startline = self.options.get('start-line', None)
++        endline = self.options.get('end-line', None)
++        if startline or (endline is not None):
++            lines_list = content.splitlines(keepends=True)
++            content = ''.join(lines_list[startline:endline])
++        
++        after_text = self.options.get('start-after', None)
++        if after_text:
++            after_index = content.find(after_text)
++            if after_index < 0:
++                self.arguments[0] = filename
++                return super().run()
++            content = content[after_index + len(after_text):]
++            
++        before_text = self.options.get('end-before', None)
++        if before_text:
++            before_index = content.find(before_text)
++            if before_index < 0:
++                self.arguments[0] = filename
++                return super().run()
++            content = content[:before_index]
++
++        if 'literal' in self.options:
++            tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++            text = content.expandtabs(tab_width) if tab_width >= 0 else content
++            from docutils.parsers.rst import states as statemachine
++            include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                                  convert_whitespace=True)
++            literal_block = nodes.literal_block(
++                                content, source=filename,
++                                classes=self.options.get('class', []))
++            literal_block.line = 1
++            self.add_name(literal_block)
++            if 'number-lines' in self.options:
++                self.arguments[0] = filename
++                return super().run()
++            literal_block += nodes.Text(text)
++            return [literal_block]
++
++        if 'code' in self.options:
++            from docutils.parsers.rst.directives.misc import CodeBlock
++            from docutils.parsers.rst import states as statemachine
++            tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++            if tab_width < 0:
++                include_lines = content.splitlines()
++            else:
++                include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                                      convert_whitespace=True)
++            code_options = self.options.copy()
++            code_options['source'] = filename
++            codeblock = CodeBlock(self.name,
++                                  [code_options.pop('code')],
++                                  code_options,
++                                  include_lines,
++                                  self.lineno,
++                                  self.content_offset,
++                                  self.block_text,
++                                  self.state,
++                                  self.state_machine)
++            return codeblock.run()
++
++        if 'parser' in self.options:
++            from docutils import utils
++            document = utils.new_document(filename, self.state.document.settings)
++            from docutils.parsers.rst import states as statemachine
++            tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++            include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                                  convert_whitespace=True)
++            document.include_log = self.state.document.include_log + [(filename, (startline, endline, after_text, before_text))]
++            parser_class = self.options['parser']()
++            parser_class.parse('\n'.join(include_lines), document)
++            document.transformer.populate_from_components((parser_class,))
++            document.transformer.apply_transforms()
++            return document.children
++
++        from docutils.parsers.rst import states as statemachine
++        tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++        include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                              convert_whitespace=True)
++        clip_options = (startline, endline, after_text, before_text)
++        include_log = self.state.document.include_log
++        if not include_log:
++            from docutils import utils
++            include_log.append((utils.relative_path(None, self.state.document.current_source),
++                                (None, None, None, None)))
++        if (filename, clip_options) in include_log:
++            self.arguments[0] = filename
++            return super().run()
++        include_lines += ['', '.. end of inclusion from "%s"' % filename]
++        self.state_machine.insert_input(include_lines, filename)
++        include_log.append((filename, clip_options))
++        return []
++
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:
+ally.
++    Directive to create a horizontal list of items.
+     """
+     has_content = True
+     required_arguments = 0
+     optional_arguments = 0
+     final_argument_whitespace = False
+-    option_spec: OptionSpec = {
++    option_spec = {
+         'columns': int,
+     }
+ 
+     def run(self) -> list[Node]:
+-        ncolumns = self.options.get('columns', 2)
+-        node = nodes.paragraph()
++        ncolumns = self.options.get('columns', 1)
++        if ncolumns < 1:
++            raise self.error('columns must be at least 1')
++        node = addnodes.hlist()
+         node.document = self.state.document
++        self.set_source_info(node)
+         self.state.nested_parse(self.content, self.content_offset, node)
+         if len(node.children) != 1 or not isinstance(node.children[0],
+                                                      nodes.bullet_list):
+@@ -369,14 +337,147 @@ class Include(BaseInclude, SphinxDirective):
+     """
+ 
+     def run(self) -> list[Node]:
+-        if self.arguments[0].startswith('<') and \
+-           self.arguments[0].endswith('>'):
++        if self.arguments[0].startswith('<') and            self.arguments[0].endswith('>'):
+             # docutils "standard" includes, do not do path processing
+             return super().run()
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+-        self.arguments[0] = filename
+-        self.env.note_included(filename)
+-        return super().run()
++        
++        # If it's a standard rST include (no literal/code/parser), we can 
++        # apply the source-read event.
++        # Actually, let's apply source-read to ALL cases.
++        try:
++            with open(filename, 'r', encoding=self.env.config.source_encoding) as f:
++                content = f.read()
++        except Exception:
++            self.arguments[0] = filename
++            return super().run()
++
++        # Emit "source-read" event
++        arg = [content]
++        self.env.events.emit('source-read', rel_filename, arg)
++        content = arg[0]
++
++        # Now we handle the options. 
++        
++        # 1. Handle clipping
++        startline = self.options.get('start-line', None)
++        endline = self.options.get('end-line', None)
++        if startline or (endline is not None):
++            lines = content.splitlines(keepends=True)
++            content = ''.join(lines[startline:endline])
++        
++        after_text = self.options.get('start-after', None)
++        if after_text:
++            after_index = content.find(after_text)
++            if after_index < 0:
++                # Fallback to BaseInclude to let it handle error
++                self.arguments[0] = filename
++                return super().run()
++            content = content[after_index + len(after_text):]
++            
++        before_text = self.options.get('end-before', None)
++        if before_text:
++            before_index = content.find(before_text)
++            if before_index < 0:
++                self.arguments[0] = filename
++                return super().run()
++            content = content[:before_index]
++
++        # 2. Handle literal include
++        if 'literal' in self.options:
++            tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++            text = content.expandtabs(tab_width) if tab_width >= 0 else content
++            
++            from docutils.parsers.rst import states as statemachine
++            include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                                  convert_whitespace=True)
++            
++            literal_block = nodes.literal_block(
++                                content, source=filename,
++                                classes=self.options.get('class', []))
++            literal_block.line = 1
++            self.add_name(literal_block)
++            if 'number-lines' in self.options:
++                try:
++                    sl = int(self.options['number-lines'] or 1)
++                except ValueError:
++                    raise self.error(':number-lines: with non-integer start value')
++                el = sl + len(include_lines)
++                if text.endswith('\n'):
++                    text = text[:-1]
++                
++                # NumberLines is a docutils internal, it's hard to import.
++                # For now, let's just use la-based approach or fallback.
++                # Actually, let's just fallback to super().run() for number-lines.
++                self.arguments[0] = filename
++                return super().run()
++                
++            literal_block += nodes.Text(text)
++            return [literal_block]
++
++        # 3. Handle code include
++        if 'code' in self.options:
++            from docutils.parsers.rst.directives.misc import CodeBlock
++            
++            from docutils.parsers.rst import states as statemachine
++            tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++            if tab_width < 0:
++                include_lines = content.splitlines()
++            else:
++                include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                                      convert_whitespace=True)
++                                                                      
++            code_options = self.options.copy()
++            code_options['source'] = filename
++            codeblock = CodeBlock(self.name,
++                                  [code_options.pop('code')],  # arguments
++                                  code_options,
++                                  include_lines,  # content
++                                  self.lineno,
++                                  self.content_offset,
++                                  self.block_text,
++                                  self.state,
++                                  self.state_machine)
++            return codeblock.run()
++
++        # 4. Handle parser include
++        if 'parser' in self.options:
++            from docutils import utils
++            document = utils.new_document(filename, self.state.document.settings)
++            
++            from docutils.parsers.rst import states as statemachine
++            tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++            include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                                  convert_whitespace=True)
++            
++            document.include_log = self.state.document.include_log + [(filename, (startline, endline, after_text, before_text))]
++            parser_class = self.options['parser']()
++            parser_class.parse('\n'.join(include_lines), document)
++            document.transformer.populate_from_components((parser_class,))
++            document.transformer.apply_transforms()
++            return document.children
++
++        # 5. Default: rST source
++        from docutils.parsers.rst import states as statemachine
++        tab_width = self.options.get('tab-width', self.state.document.settings.tab_width)
++        include_lines = statemachine.statemachine.string2lines(content, tab_width,
++                                                              convert_whitespace=True)
++        
++        clip_options = (startline, endline, after_text, before_text)
++        include_log = self.state.document.include_log
++        if not include_log:
++            from docutils import utils
++            include_log.append((utils.relative_path(None, self.state.document.current_source),
++                                (None, None, None, None)))
++        
++        if (filename, clip_options) in include_log:
++            self.arguments[0] = filename
++            return super().run()
++
++        include_lines += ['', '.. end of inclusion from "%s"' % filename]
++        self.state_machine.insert_input(include_lines, filename)
++        include_log.append((filename, clip_options))
++        return []
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

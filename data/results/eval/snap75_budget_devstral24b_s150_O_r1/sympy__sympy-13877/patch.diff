@@ -1,0 +1,497 @@
+diff --git a/debug_bareiss.py b/debug_bareiss.py
+new file mode 100644
+index 000000000..9fd085a61
+--- /dev/null
++++ b/debug_bareiss.py
+@@ -0,0 +1,23 @@
++from sympy import *
++from sympy.abc import a
++
++# Create a smaller matrix to trace through
++mat = Matrix([[i + a*j for i in range(3)] for j in range(3)])
++print("Original matrix:")
++print(mat)
++print("\nDeterminant:")
++print(det(mat))
++
++# Now try with 5x5
++print("\n" + "="*50)
++mat5 = Matrix([[i + a*j for i in range(5)] for j in range(5)])
++print("5x5 matrix:")
++print(mat5)
++print("\nTrying to compute determinant...")
++try:
++    result = det(mat5)
++    print(f"Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/debug_bareiss2.py b/debug_bareiss2.py
+new file mode 100644
+index 000000000..c4c08a1ef
+--- /dev/null
++++ b/debug_bareiss2.py
+@@ -0,0 +1,14 @@
++from sympy import *
++from sympy.abc import a
++
++# Try with 6x6
++mat6 = Matrix([[i + a*j for i in range(6)] for j in range(6)])
++print("6x6 matrix:")
++print("Trying to compute determinant...")
++try:
++    result = det(mat6)
++    print(f"Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/debug_cancel.py b/debug_cancel.py
+new file mode 100644
+index 000000000..12e468145
+--- /dev/null
++++ b/debug_cancel.py
+@@ -0,0 +1,10 @@
++from sympy import *
++from sympy.core.numbers import NaN
++from sympy.abc import a
++
++# Create a matrix that produces NaN
++mat = Matrix([[i + a*j for i in range(5)] for j in range(5)])
++print("Computing determinant...")
++result = det(mat)
++print(f"Result: {result}")
++print(f"Result is NaN: {isinstance(result, NaN)}")
+diff --git a/debug_cancel2.py b/debug_cancel2.py
+new file mode 100644
+index 000000000..dd6386fee
+--- /dev/null
++++ b/debug_cancel2.py
+@@ -0,0 +1,12 @@
++from sympy import *
++from sympy.core.numbers import NaN
++from sympy.abc import a
++
++# Test cancel with NaN
++expr = S.NaN
++print(f"Original: {expr}")
++try:
++    result = cancel(expr)
++    print(f"After cancel: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
+diff --git a/debug_fallback.py b/debug_fallback.py
+new file mode 100644
+index 000000000..77bc37435
+--- /dev/null
++++ b/debug_fallback.py
+@@ -0,0 +1,66 @@
++from sympy import *
++from sympy.core.numbers import NaN
++from sympy.abc import a
++
++# Monkey patch to add debug output
++original_bareiss = None
++
++def debug_bareiss(self):
++    """Compute matrix determinant using Bareiss' fraction-free algorithm"""
++    
++    # XXX included as a workaround for issue #12362.  Should use `_find_reasonable_pivot` instead
++    def _find_pivot(l):
++        for pos,val in enumerate(l):
++            if val:
++                return (pos, val, None, None)
++        return (None, None, None, None)
++
++    # Recursively implemented Bareiss' algorithm as per Deanna Richelle Leggett's
++    # thesis http://www.math.usm.edu/perry/Research/Thesis_DRL.pdf
++    def bareiss(mat, cumm=1):
++        if mat.rows == 0:
++            return S.One
++        elif mat.rows == 1:
++            return mat[0, 0]
++
++        # find a pivot and extract the remaining matrix
++        # XXX should use `_find_reasonable_pivot`.  Blocked by issue #12362
++        pivot_pos, pivot_val, _, _ = _find_pivot(mat[:, 0])
++        if pivot_pos == None:
++            return S.Zero
++
++        # if we have a valid pivot, we'll do a "row swap", so keep the
++        # sign of the det
++        sign = (-1) ** (pivot_pos % 2)
++
++        # we want every row but the pivot row and every column
++        rows = list(i for i in range(mat.rows) if i != pivot_pos)
++        cols = list(range(mat.cols))
++        tmp_mat = mat.extract(rows, cols)
++
++        def entry(i, j):
++            ret = (pivot_val*tmp_mat[i, j + 1] - mat[pivot_pos, j + 1]*tmp_mat[i, 0]) / cumm
++            if not ret.is_Atom:
++                ret = cancel(ret)
++                # Check if result contains NaN - if so, fall back to Berkowitz
++                if isinstance(ret, NaN):
++                    print(f"DEBUG: NaN detected in entry({i}, {j}), falling back to Berkowitz")
++                    return self._eval_det_berkowitz()
++            return ret
++
++        return sign*bareiss(self._new(mat.rows - 1, mat.cols - 1, entry), pivot_val)
++
++    return cancel(bareiss(self))
++
++# Apply the monkey patch
++Matrix._eval_det_bareiss = debug_bareiss
++
++# Test
++for n in range(1, 7):
++    mat = Matrix([[i + a*j for i in range(n)] for j in range(n)])
++    print(f"\nTesting {n}x{n} matrix...")
++    try:
++        result = mat.det(method='bareiss')
++        print(f"Result: {result}")
++    except Exception as e:
++        print(f"Error: {type(e).__name__}: {e}")
+diff --git a/debug_nan.py b/debug_nan.py
+new file mode 100644
+index 000000000..0afe69c7d
+--- /dev/null
++++ b/debug_nan.py
+@@ -0,0 +1,17 @@
++from sympy import *
++from sympy.core.numbers import NaN
++from sympy.abc import a
++
++# Test if NaN is actually being created
++mat = Matrix([[i + a*j for i in range(6)] for j in range(6)])
++
++# Try to compute determinant step by step
++print("Testing determinant computation...")
++try:
++    result = mat.det(method='bareiss')
++    print(f"Result: {result}")
++    print(f"Is NaN: {isinstance(result, NaN)}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/fix_bareiss.py b/fix_bareiss.py
+new file mode 100644
+index 000000000..cce78d908
+--- /dev/null
++++ b/fix_bareiss.py
+@@ -0,0 +1,43 @@
++# Script to apply the fix to matrices.py
++
++# Read the file
++with open('/testbed/sympy/matrices/matrices.py', 'r') as f:
++    content = f.read()
++
++# Add NaN import
++if 'from sympy.core.numbers import Integer, ilcm, Float' in content:
++    content = content.replace(
++        'from sympy.core.numbers import Integer, ilcm, Float',
++        'from sympy.core.numbers import Integer, ilcm, Float, NaN'
++    )
++
++# Find the _eval_det_bareiss method and modify it
++# We need to add a check for NaN in the entry function and fall back to Berkowitz
++
++# First, let's find the method
++import re
++
++# Find the bareiss function definition
++bareiss_pattern = r'(        def bareiss\(mat, cumm=1\):.*?return cancel\(bareiss\(self\)\))'
++
++# We need to modify the entry function to check for NaN
++entry_pattern = r'(            def entry\(i, j\):.*?return ret)'
++
++# Replace the entry function to check for NaN
++replacement = r'''            def entry(i, j):
++                ret = (pivot_val*tmp_mat[i, j + 1] - mat[pivot_pos, j + 1]*tmp_mat[i, 0]) / cumm
++                # Check if result contains NaN - if so, fall back to Berkowitz
++                if isinstance(ret, NaN):
++                    return self._eval_det_berkowitz()
++                if not ret.is_Atom:
++                    cancel(ret)
++                return ret'''
++
++# Apply the replacement
++content = re.sub(entry_pattern, replacement, content, flags=re.DOTALL)
++
++# Write the modified content back
++with open('/testbed/sympy/matrices/matrices.py', 'w') as f:
++    f.write(content)
++
++print("Fix applied successfully!")
+diff --git a/fix_bareiss2.py b/fix_bareiss2.py
+new file mode 100644
+index 000000000..739274f06
+--- /dev/null
++++ b/fix_bareiss2.py
+@@ -0,0 +1,30 @@
++# Script to apply the fix to matrices.py
++
++# Read the file
++with open('/testbed/sympy/matrices/matrices.py', 'r') as f:
++    content = f.read()
++
++# Find the entry function and modify it to check for NaN after cancel
++import re
++
++# Find the entry function
++entry_pattern = r'(            def entry\(i, j\):.*?return ret)'
++
++# Replace the entry function to check for NaN after cancel
++replacement = r'''            def entry(i, j):
++                ret = (pivot_val*tmp_mat[i, j + 1] - mat[pivot_pos, j + 1]*tmp_mat[i, 0]) / cumm
++                if not ret.is_Atom:
++                    ret = cancel(ret)
++                    # Check if result contains NaN - if so, fall back to Berkowitz
++                    if isinstance(ret, NaN):
++                        return self._eval_det_berkowitz()
++                return ret'''
++
++# Apply the replacement
++content = re.sub(entry_pattern, replacement, content, flags=re.DOTALL)
++
++# Write the modified content back
++with open('/testbed/sympy/matrices/matrices.py', 'w') as f:
++    f.write(content)
++
++print("Fix applied successfully!")
+diff --git a/reproduce_issue.py b/reproduce_issue.py
+new file mode 100644
+index 000000000..018550885
+--- /dev/null
++++ b/reproduce_issue.py
+@@ -0,0 +1,12 @@
++from sympy import *
++from sympy.abc import a
++
++print("Testing matrix determinant with symbolic entries...")
++f = lambda n: det(Matrix([[i + a*j for i in range(n)] for j in range(n)]))
++
++for n in range(1, 7):
++    try:
++        result = f(n)
++        print(f"f({n}) = {result}")
++    except Exception as e:
++        print(f"f({n}) raised {type(e).__name__}: {e}")
+diff --git a/sympy/matrices/matrices.py b/sympy/matrices/matrices.py
+index 97cde62e2..4ce77a709 100644
+--- a/sympy/matrices/matrices.py
++++ b/sympy/matrices/matrices.py
+@@ -9,7 +9,7 @@
+ from sympy.core.power import Pow
+ from sympy.core.symbol import (Symbol, Dummy, symbols,
+     _uniquely_named_symbol)
+-from sympy.core.numbers import Integer, ilcm, Float
++from sympy.core.numbers import Integer, ilcm, Float, NaN
+ from sympy.core.singleton import S
+ from sympy.core.sympify import sympify
+ from sympy.functions.elementary.miscellaneous import sqrt, Max, Min
+@@ -208,7 +208,10 @@ def bareiss(mat, cumm=1):
+             def entry(i, j):
+                 ret = (pivot_val*tmp_mat[i, j + 1] - mat[pivot_pos, j + 1]*tmp_mat[i, 0]) / cumm
+                 if not ret.is_Atom:
+-                    cancel(ret)
++                    ret = cancel(ret)
++                    # Check if result contains NaN - if so, fall back to Berkowitz
++                    if isinstance(ret, NaN):
++                        return self._eval_det_berkowitz()
+                 return ret
+ 
+             return sign*bareiss(self._new(mat.rows - 1, mat.cols - 1, entry), pivot_val)
+diff --git a/test_berkowitz.py b/test_berkowitz.py
+new file mode 100644
+index 000000000..fd06e0282
+--- /dev/null
++++ b/test_berkowitz.py
+@@ -0,0 +1,13 @@
++from sympy import *
++from sympy.abc import a
++
++# Test Berkowitz method
++mat = Matrix([[i + a*j for i in range(6)] for j in range(6)])
++print("Testing Berkowitz method...")
++try:
++    result = mat.det(method='berkowitz')
++    print(f"Result: {result}")
++except Exception as e:
++    print(f"Error: {type(e).__name__}: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/test_nan_check.py b/test_nan_check.py
+new file mode 100644
+index 000000000..1e87a824f
+--- /dev/null
++++ b/test_nan_check.py
+@@ -0,0 +1,22 @@
++from sympy import *
++
++# Test different ways to check for NaN
++expr1 = S.NaN
++expr2 = 0
++expr3 = S.One
++expr4 = S.Zero
++
++print("S.NaN.is_nan =", S.NaN.is_nan)
++has_nan = hasattr(0, 'is_nan')
++print("0.is_nan =", has_nan)
++print("S.One.is_nan =", S.One.is_nan)
++print("S.Zero.is_nan =", S.Zero.is_nan)
++
++# Test with expressions
++expr5 = S.NaN + 1
++print("(S.NaN + 1).is_nan =", (S.NaN + 1).is_nan)
++
++# Test with symbolic expressions
++from sympy.abc import x
++expr6 = x / x
++print("(x/x).is_nan =", (x / x).is_nan)
+diff --git a/test_nan_detection.py b/test_nan_detection.py
+new file mode 100644
+index 000000000..14c5f4f77
+--- /dev/null
++++ b/test_nan_detection.py
+@@ -0,0 +1,12 @@
++from sympy import *
++from sympy.abc import a
++
++# Create a matrix that produces NaN
++mat = Matrix([[i + a*j for i in range(5)] for j in range(5)])
++print("Matrix:")
++print(mat)
++print("\nChecking for NaN in matrix entries:")
++for i in range(mat.rows):
++    for j in range(mat.cols):
++        entry = mat[i, j]
++        print(f"mat[{i},{j}] = {entry}, is_nan = {entry.is_nan if hasattr(entry, 'is_nan') else 'N/A'}")
+diff --git a/test_nan_detection2.py b/test_nan_detection2.py
+new file mode 100644
+index 000000000..cebc4bcfe
+--- /dev/null
++++ b/test_nan_detection2.py
+@@ -0,0 +1,23 @@
++from sympy import *
++
++# Test different ways to check for NaN
++expr1 = S.NaN
++expr2 = 0
++expr3 = S.One
++expr4 = S.Zero
++
++print("S.NaN == S.NaN =", S.NaN == S.NaN)
++print("S.NaN is S.NaN =", S.NaN is S.NaN)
++print("type(S.NaN) =", type(S.NaN))
++print("isinstance(S.NaN, NaN) =", isinstance(S.NaN, NaN))
++
++# Test with expressions
++expr5 = S.NaN + 1
++print("\n(S.NaN + 1) == S.NaN =", (S.NaN + 1) == S.NaN)
++print("isinstance((S.NaN + 1), NaN) =", isinstance((S.NaN + 1), NaN))
++
++# Test with symbolic expressions
++from sympy.abc import x
++expr6 = x / x
++print("\n(x/x) == S.NaN =", (x / x) == S.NaN)
++print("isinstance((x/x), NaN) =", isinstance((x / x), NaN))
+diff --git a/test_nan_detection3.py b/test_nan_detection3.py
+new file mode 100644
+index 000000000..0d4647a23
+--- /dev/null
++++ b/test_nan_detection3.py
+@@ -0,0 +1,24 @@
++from sympy import *
++from sympy.core.numbers import NaN
++
++# Test different ways to check for NaN
++expr1 = S.NaN
++expr2 = 0
++expr3 = S.One
++expr4 = S.Zero
++
++print("S.NaN == S.NaN =", S.NaN == S.NaN)
++print("S.NaN is S.NaN =", S.NaN is S.NaN)
++print("type(S.NaN) =", type(S.NaN))
++print("isinstance(S.NaN, NaN) =", isinstance(S.NaN, NaN))
++
++# Test with expressions
++expr5 = S.NaN + 1
++print("\n(S.NaN + 1) == S.NaN =", (S.NaN + 1) == S.NaN)
++print("isinstance((S.NaN + 1), NaN) =", isinstance((S.NaN + 1), NaN))
++
++# Test with symbolic expressions
++from sympy.abc import x
++expr6 = x / x
++print("\n(x/x) == S.NaN =", (x / x) == S.NaN)
++print("isinstance((x/x), NaN) =", isinstance((x / x), NaN))
+diff --git a/test_simplify.py b/test_simplify.py
+new file mode 100644
+index 000000000..efd478ec3
+--- /dev/null
++++ b/test_simplify.py
+@@ -0,0 +1,25 @@
++from sympy import *
++from sympy.abc import a
++
++# Test if the matrices are actually singular
++for n in range(1, 7):
++    mat = Matrix([[i + a*j for i in range(n)] for j in range(n)])
++    
++    # Check rank
++    rank = mat.rank()
++    print(f"Matrix {n}x{n}: rank = {rank}, singular = {rank < n}")
++    
++    # Compute determinant with different methods
++    try:
++        det_bareiss = mat.det(method='bareiss')
++        print(f"  bareiss: {det_bareiss}")
++    except Exception as e:
++        print(f"  bareiss: Error - {e}")
++    
++    try:
++        det_berkowitz = mat.det(method='berkowitz')
++        print(f"  berkowitz: {det_berkowitz}")
++    except Exception as e:
++        print(f"  berkowitz: Error - {e}")
++    
++    print()
+diff --git a/verify_results.py b/verify_results.py
+new file mode 100644
+index 000000000..98148aee9
+--- /dev/null
++++ b/verify_results.py
+@@ -0,0 +1,30 @@
++from sympy import *
++from sympy.abc import a
++
++print("Verifying results with different methods...")
++
++for n in range(1, 7):
++    mat = Matrix([[i + a*j for i in range(n)] for j in range(n)])
++    
++    # Try bareiss method
++    try:
++        result_bareiss = mat.det(method='bareiss')
++        print(f"f({n}) bareiss = {result_bareiss}")
++    except Exception as e:
++        print(f"f({n}) bareiss raised {type(e).__name__}")
++    
++    # Try berkowitz method
++    try:
++        result_berkowitz = mat.det(method='berkowitz')
++        print(f"f({n}) berkowitz = {result_berkowitz}")
++    except Exception as e:
++        print(f"f({n}) berkowitz raised {type(e).__name__}")
++    
++    # Try default method
++    try:
++        result_default = det(mat)
++        print(f"f({n}) default = {result_default}")
++    except Exception as e:
++        print(f"f({n}) default raised {type(e).__name__}")
++    
++    print()

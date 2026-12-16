@@ -1,0 +1,40 @@
+diff --git a/sphinx/ext/autodoc/importer.py b/sphinx/ext/autodoc/importer.py
+index d6e73d36a..7aab31cc9 100644
+--- a/sphinx/ext/autodoc/importer.py
++++ b/sphinx/ext/autodoc/importer.py
+@@ -309,12 +309,30 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable,
+ 
+     if analyzer:
+         # append instance attributes (cf. self.attr1) if analyzer knows
+-        namespace = '.'.join(objpath)
++        ns_to_cls = {".".join(objpath): subject}
++        for cls in subject.__mro__:
++            ns_to_cls[f"{cls.__module__}.{cls.__name__}"] = cls
++        
++        # Collect all docstrings for attributes found in the MRO
++        all_attr_docs = {}  # type: Dict[str, Dict[Any, str]]
+         for (ns, name), docstring in analyzer.attr_docs.items():
+-            if namespace == ns and name not in members:
+-                members[name] = ClassAttribute(subject, name, INSTANCEATTR,
+-                                               '\n'.join(docstring))
+-
++            if ns in ns_to_cls:
++                cls = ns_to_cls[ns]
++                if name not in all_attr_docs:
++                    all_attr_docs[name] = {}
++                all_attr_docs[name][cls] = "\n".join(docstring)
++        
++        # Apply docstrings following the MRO
++        for name, docs in all_attr_docs.items():
++            for cls in subject.__mro__:
++                if cls in docs:
++                    docstring = docs[cls]
++                    if name in members:
++                        if members[name].docstring is None:
++                            members[name].docstring = docstring
++                    else:
++                        members[name] = ClassAttribute(cls, name, INSTANCEATTR, docstring)
++                    break
+     return members
+ 
+ 

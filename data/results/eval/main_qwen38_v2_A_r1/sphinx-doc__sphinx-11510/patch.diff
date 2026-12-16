@@ -1,0 +1,61 @@
+diff --git a/sphinx/directives/other.py b/sphinx/directives/other.py
+index 19f7c0a8d..f18d6b5e8 100644
+--- a/sphinx/directives/other.py
++++ b/sphinx/directives/other.py
+@@ -3,7 +3,9 @@ from __future__ import annotations
+ import re
+ from typing import TYPE_CHECKING, Any, cast
+ 
++import docutils.io as docutils_io
+ from docutils import nodes
++from docutils.io import FileInput
+ from docutils.parsers.rst import directives
+ from docutils.parsers.rst.directives.admonitions import BaseAdmonition
+ from docutils.parsers.rst.directives.misc import Class
+@@ -22,6 +24,7 @@ if TYPE_CHECKING:
+     from docutils.nodes import Element, Node
+ 
+     from sphinx.application import Sphinx
++    from sphinx.environment import BuildEnvironment
+     from sphinx.util.typing import OptionSpec
+ 
+ 
+@@ -362,6 +365,13 @@ class Only(SphinxDirective):
+             memo.section_level = surrounding_section_level
+ 
+ 
++def _emit_source_read_event(env: BuildEnvironment, content: str) -> str:
++    """Emit the ``source-read`` event and return the (modified) content."""
++    arg = [content]
++    env.events.emit('source-read', env.docname, arg)
++    return arg[0]
++
++
+ class Include(BaseInclude, SphinxDirective):
+     """
+     Like the standard "Include" directive, but interprets absolute paths
+@@ -376,7 +386,23 @@ class Include(BaseInclude, SphinxDirective):
+         rel_filename, filename = self.env.relfn2path(self.arguments[0])
+         self.arguments[0] = filename
+         self.env.note_included(filename)
+-        return super().run()
++
++        # docutils reads included files by itself, which bypasses the
++        # "source-read" event.  To let the event listeners modify the
++        # included content, patch docutils' FileInput temporarily
++        # (see #10972).
++        environment = self.env
++
++        class _IncludedFileInput(FileInput):
++            def read(self) -> str:
++                return _emit_source_read_event(environment, super().read())
++
++        file_input_cls = docutils_io.FileInput
++        docutils_io.FileInput = _IncludedFileInput
++        try:
++            return super().run()
++        finally:
++            docutils_io.FileInput = file_input_cls
+ 
+ 
+ def setup(app: Sphinx) -> dict[str, Any]:

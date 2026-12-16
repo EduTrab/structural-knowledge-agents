@@ -1,0 +1,36 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 8ea6c05ef9..acc2fa0048 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -204,7 +204,9 @@ class ModelBase(type):
+             for field in base._meta.local_fields:
+                 if isinstance(field, OneToOneField):
+                     related = resolve_relation(new_class, field.remote_field.model)
+-                    parent_links[make_model_tuple(related)] = field
++                    # Prefer fields with parent_link=True, but allow other fields if no parent_link exists
++                    if make_model_tuple(related) not in parent_links or field.remote_field.parent_link:
++                        parent_links[make_model_tuple(related)] = field
+ 
+         # Track fields inherited from base models.
+         inherited_attributes = set()
+diff --git a/django/db/models/options.py b/django/db/models/options.py
+index a375f6ba1d..fb6c83eddd 100644
+--- a/django/db/models/options.py
++++ b/django/db/models/options.py
+@@ -242,7 +242,15 @@ class Options:
+             if self.parents:
+                 # Promote the first parent link in lieu of adding yet another
+                 # field.
+-                field = next(iter(self.parents.values()))
++                # Filter to only include actual parent links
++                parent_links = [f for f in self.parents.values() if f and f.remote_field.parent_link]
++                if parent_links:
++                    field = parent_links[0]
++                else:
++                    # No parent links found, create an AutoField
++                    auto = AutoField(verbose_name='ID', primary_key=True, auto_created=True)
++                    model.add_to_class('id', auto)
++                    return
+                 # Look for a local field with the same name as the
+                 # first parent link. If a local field has already been
+                 # created, use it instead of promoting the parent

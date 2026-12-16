@@ -1,0 +1,40 @@
+diff --git a/sphinx/util/inspect.py b/sphinx/util/inspect.py
+index 15f0d66e2..8e57ac7e7 100644
+--- a/sphinx/util/inspect.py
++++ b/sphinx/util/inspect.py
+@@ -520,22 +520,23 @@ def signature_from_str(signature: str) -> inspect.Signature:
+     args = definition.args
+     params = []
+ 
++    # Combined handling of positional-only and regular positional arguments with defaults
++    combined: list[tuple[any, int]] = []  # (arg_node, kind)
+     if hasattr(args, "posonlyargs"):
+-        for arg in args.posonlyargs:  # type: ignore
+-            annotation = ast_unparse(arg.annotation) or Parameter.empty
+-            params.append(Parameter(arg.arg, Parameter.POSITIONAL_ONLY,
+-                                    annotation=annotation))
+-
+-    for i, arg in enumerate(args.args):
+-        if len(args.args) - i <= len(args.defaults):
+-            default = ast_unparse(args.defaults[-len(args.args) + i])
++        for arg in args.posonlyargs:  # type: ignore[arg-type]
++            combined.append((arg, Parameter.POSITIONAL_ONLY))
++    for arg in args.args:
++        combined.append((arg, Parameter.POSITIONAL_OR_KEYWORD))
++    total_pos_args = len(combined)
++    defaults_list = list(args.defaults) if args.defaults else []
++    for i, (arg, kind) in enumerate(combined):
++        if total_pos_args - i <= len(defaults_list):
++            default_node = defaults_list[-total_pos_args + i]
++            default = ast_unparse(default_node) or Parameter.empty
+         else:
+             default = Parameter.empty
+-
+         annotation = ast_unparse(arg.annotation) or Parameter.empty
+-        params.append(Parameter(arg.arg, Parameter.POSITIONAL_OR_KEYWORD,
+-                                default=default, annotation=annotation))
+-
++        params.append(Parameter(arg.arg, kind, default=default, annotation=annotation))
+     if args.vararg:
+         annotation = ast_unparse(args.vararg.annotation) or Parameter.empty
+         params.append(Parameter(args.vararg.arg, Parameter.VAR_POSITIONAL,

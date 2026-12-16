@@ -1,0 +1,75 @@
+diff --git a/sphinx/ext/autodoc/__init__.py b/sphinx/ext/autodoc/__init__.py
+index ddfd2b365..d43b01d1e 100644
+--- a/sphinx/ext/autodoc/__init__.py
++++ b/sphinx/ext/autodoc/__init__.py
+@@ -597,15 +597,29 @@ class Documenter:
+         if self.analyzer:
+             attr_docs = self.analyzer.find_attr_docs()
+             if self.objpath:
+-                key = ('.'.join(self.objpath[:-1]), self.objpath[-1])
+-                if key in attr_docs:
+-                    no_docstring = True
+-                    # make a copy of docstring for attributes to avoid cache
+-                    # the change of autodoc-process-docstring event.
+-                    docstrings = [list(attr_docs[key])]
+-
+-                    for i, line in enumerate(self.process_doc(docstrings)):
+-                        self.add_line(line, sourcename, i)
++                attrname = self.objpath[-1]
++                # the docstring of an attribute might be defined in a base
++                # class (inherited attributes, cf. #741); in order to find it,
++                # the namespaces of the parent class and its base classes have
++                # to be searched.
++                namespaces = ['.'.join(self.objpath[:-1])]
++                if inspect.isclass(self.parent):
++                    for cls in inspect.getmro(self.parent):
++                        qualname = safe_getattr(cls, '__qualname__', None)
++                        if qualname:
++                            namespaces.append(qualname)
++
++                for namespace in namespaces:
++                    key = (namespace, attrname)
++                    if key in attr_docs:
++                        no_docstring = True
++                        # make a copy of docstring for attributes to avoid
++                        # cache the change of autodoc-process-docstring event.
++                        docstrings = [list(attr_docs[key])]
++
++                        for i, line in enumerate(self.process_doc(docstrings)):
++                            self.add_line(line, sourcename, i)
++                        break
+ 
+         # add content from docstrings
+         if not no_docstring:
+diff --git a/sphinx/ext/autodoc/importer.py b/sphinx/ext/autodoc/importer.py
+index d6e73d36a..55cd509b0 100644
+--- a/sphinx/ext/autodoc/importer.py
++++ b/sphinx/ext/autodoc/importer.py
+@@ -309,9 +309,26 @@ def get_class_members(subject: Any, objpath: List[str], attrgetter: Callable,
+ 
+     if analyzer:
+         # append instance attributes (cf. self.attr1) if analyzer knows
++        # the docstring of an attribute is stored in the analyzer keyed by the
++        # namespace of the class where the attribute is defined; in order to
++        # support inherited attributes (data members), the namespaces of the
++        # base classes have to be checked as well (cf. #741).
+         namespace = '.'.join(objpath)
++        base_namespaces = {safe_getattr(cls, '__qualname__', None)
++                           for cls in getmro(subject)}
++
+         for (ns, name), docstring in analyzer.attr_docs.items():
+-            if namespace == ns and name not in members:
++            if name in members:
++                continue
++            if ns == namespace:
++                members[name] = ClassAttribute(subject, name, INSTANCEATTR,
++                                               '\n'.join(docstring))
++            elif ns in base_namespaces:
++                # name-mangled attributes are not inherited, since they are
++                # stored under a different name in the base class and thus
++                # are not accessible via the subclass.
++                if name.startswith('__') and not name.endswith('__'):
++                    continue
+                 members[name] = ClassAttribute(subject, name, INSTANCEATTR,
+                                                '\n'.join(docstring))
+ 

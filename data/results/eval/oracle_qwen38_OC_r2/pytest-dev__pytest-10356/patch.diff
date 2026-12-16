@@ -1,0 +1,48 @@
+diff --git a/src/_pytest/mark/structures.py b/src/_pytest/mark/structures.py
+index 800a25c92..ad7b1898f 100644
+--- a/src/_pytest/mark/structures.py
++++ b/src/_pytest/mark/structures.py
+@@ -1,4 +1,5 @@
+ import collections.abc
++import itertools
+ import inspect
+ import warnings
+ from typing import Any
+@@ -357,10 +358,33 @@ class MarkDecorator:
+ 
+ def get_unpacked_marks(obj: object) -> Iterable[Mark]:
+     """Obtain the unpacked marks that are stored on an object."""
+-    mark_list = getattr(obj, "pytestmark", [])
+-    if not isinstance(mark_list, list):
+-        mark_list = [mark_list]
+-    return normalize_mark_list(mark_list)
++    mark_lists: List[Iterable[Union[Mark, MarkDecorator]]] = []
++    if isinstance(obj, type):
++        # The object is a class, so we need to get the marks from all the
++        # classes in the MRO, not just the first one that defines
++        # ``pytestmark`` (which would drop the marks of any base classes
++        # shadowed by the others).
++        for klass in obj.__mro__:
++            mark_list = klass.__dict__.get("pytestmark")
++            if mark_list is not None:
++                if not isinstance(mark_list, list):
++                    mark_list = [mark_list]
++                mark_lists.append(mark_list)
++    else:
++        mark_list = getattr(obj, "pytestmark", [])
++        if not isinstance(mark_list, list):
++            mark_list = [mark_list]
++        mark_lists.append(mark_list)
++
++    # Flatten the list of marks and de-duplicate them, preserving the order
++    # in which they were first encountered (most-derived classes first).
++    marks: List[Mark] = []
++    for mark in normalize_mark_list(
++        itertools.chain.from_iterable(mark_lists)
++    ):
++        if mark not in marks:
++            marks.append(mark)
++    return marks
+ 
+ 
+ def normalize_mark_list(

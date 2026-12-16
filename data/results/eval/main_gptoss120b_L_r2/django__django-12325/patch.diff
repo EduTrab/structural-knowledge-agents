@@ -1,0 +1,55 @@
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index 8ea6c05ef9..a87c7de543 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -200,11 +200,14 @@ class ModelBase(type):
+             # Skip concrete parent classes.
+             if base != new_class and not base._meta.abstract:
+                 continue
+-            # Locate OneToOneField instances.
++            # Locate OneToOneField instances and prefer those with parent_link=True.
+             for field in base._meta.local_fields:
+                 if isinstance(field, OneToOneField):
+                     related = resolve_relation(new_class, field.remote_field.model)
+-                    parent_links[make_model_tuple(related)] = field
++                    key = make_model_tuple(related)
++                    # Override only if this field is a parent link.
++                    if key not in parent_links or getattr(field.remote_field, 'parent_link', False):
++                        parent_links[key] = field
+ 
+         # Track fields inherited from base models.
+         inherited_attributes = set()
+diff --git a/django/db/models/options.py b/django/db/models/options.py
+index a375f6ba1d..4081bffff4 100644
+--- a/django/db/models/options.py
++++ b/django/db/models/options.py
+@@ -240,9 +240,26 @@ class Options:
+ 
+         if self.pk is None:
+             if self.parents:
+-                # Promote the first parent link in lieu of adding yet another
+-                # field.
+-                field = next(iter(self.parents.values()))
++                # Promote the parent link field. The original implementation
++                # simply promoted the *first* entry in ``self.parents``.  When a
++                # model has multiple ``OneToOneField`` relations to the same
++                # parent (e.g. an explicit ``origin`` field and the generated
++                # ``*_ptr`` field for multi-table inheritance), the order of
++                # ``self.parents`` depends on the order the fields are defined.
++                # This caused Django to sometimes promote a non-parent_link
++                # field and raise ``ImproperlyConfigured: Add parent_link=True``.
++                #
++                # To make the behaviour deterministic we explicitly look for
++                # the field whose ``remote_field`` has ``parent_link=True``.
++                # If none is found we fall back to the historic behaviour.
++                field = None
++                for candidate in self.parents.values():
++                    if getattr(candidate.remote_field, 'parent_link', False):
++                        field = candidate
++                        break
++                if field is None:
++                    # No explicit parent link -- keep the previous semantics.
++                    field = next(iter(self.parents.values()))
+                 # Look for a local field with the same name as the
+                 # first parent link. If a local field has already been
+                 # created, use it instead of promoting the parent

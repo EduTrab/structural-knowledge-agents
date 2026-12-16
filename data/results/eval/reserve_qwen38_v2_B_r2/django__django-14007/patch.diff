@@ -1,0 +1,66 @@
+diff --git a/django/db/backends/mysql/operations.py b/django/db/backends/mysql/operations.py
+index e43c121b4d..83df0f668a 100644
+--- a/django/db/backends/mysql/operations.py
++++ b/django/db/backends/mysql/operations.py
+@@ -290,7 +290,7 @@ class DatabaseOperations(BaseDatabaseOperations):
+ 
+     def get_db_converters(self, expression):
+         converters = super().get_db_converters(expression)
+-        internal_type = expression.output_field.get_internal_type()
++        internal_type = getattr(expression, 'output_field', expression).get_internal_type()
+         if internal_type == 'BooleanField':
+             converters.append(self.convert_booleanfield_value)
+         elif internal_type == 'DateTimeField':
+diff --git a/django/db/backends/oracle/operations.py b/django/db/backends/oracle/operations.py
+index ae6bd432fb..fa8636ac8d 100644
+--- a/django/db/backends/oracle/operations.py
++++ b/django/db/backends/oracle/operations.py
+@@ -177,7 +177,7 @@ END;
+ 
+     def get_db_converters(self, expression):
+         converters = super().get_db_converters(expression)
+-        internal_type = expression.output_field.get_internal_type()
++        internal_type = getattr(expression, 'output_field', expression).get_internal_type()
+         if internal_type in ['JSONField', 'TextField']:
+             converters.append(self.convert_textfield_value)
+         elif internal_type == 'BinaryField':
+diff --git a/django/db/backends/sqlite3/operations.py b/django/db/backends/sqlite3/operations.py
+index c578979777..57bb2f12a2 100644
+--- a/django/db/backends/sqlite3/operations.py
++++ b/django/db/backends/sqlite3/operations.py
+@@ -269,7 +269,7 @@ class DatabaseOperations(BaseDatabaseOperations):
+ 
+     def get_db_converters(self, expression):
+         converters = super().get_db_converters(expression)
+-        internal_type = expression.output_field.get_internal_type()
++        internal_type = getattr(expression, 'output_field', expression).get_internal_type()
+         if internal_type == 'DateTimeField':
+             converters.append(self.convert_datetimefield_value)
+         elif internal_type == 'DateField':
+diff --git a/django/db/models/sql/compiler.py b/django/db/models/sql/compiler.py
+index f02199d97c..21aefb6fc3 100644
+--- a/django/db/models/sql/compiler.py
++++ b/django/db/models/sql/compiler.py
+@@ -1412,13 +1412,16 @@ class SQLInsertCompiler(SQLCompiler):
+             if not self.returning_fields:
+                 return []
+             if self.connection.features.can_return_rows_from_bulk_insert and len(self.query.objs) > 1:
+-                return self.connection.ops.fetch_returned_insert_rows(cursor)
+-            if self.connection.features.can_return_columns_from_insert:
++                rows = self.connection.ops.fetch_returned_insert_rows(cursor)
++            elif self.connection.features.can_return_columns_from_insert:
+                 assert len(self.query.objs) == 1
+-                return [self.connection.ops.fetch_returned_insert_columns(cursor, self.returning_params)]
+-            return [(self.connection.ops.last_insert_id(
+-                cursor, self.query.get_meta().db_table, self.query.get_meta().pk.column
+-            ),)]
++                rows = [self.connection.ops.fetch_returned_insert_columns(cursor, self.returning_params)]
++            else:
++                rows = [(self.connection.ops.last_insert_id(
++                    cursor, self.query.get_meta().db_table, self.query.get_meta().pk.column
++                ),)]
++            converters = self.get_converters(self.returning_fields)
++            return list(self.apply_converters(rows, converters))
+ 
+ 
+ class SQLDeleteCompiler(SQLCompiler):

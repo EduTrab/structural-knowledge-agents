@@ -1,0 +1,60 @@
+diff --git a/sphinx/domains/python.py b/sphinx/domains/python.py
+index 9875a9f4b..32414817b 100644
+--- a/sphinx/domains/python.py
++++ b/sphinx/domains/python.py
+@@ -15,7 +15,7 @@ import sys
+ import typing
+ import warnings
+ from inspect import Parameter
+-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple, Type, cast
++from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple, Type, cast
+ 
+ from docutils import nodes
+ from docutils.nodes import Element, Node
+@@ -109,6 +109,15 @@ def type_to_xref(text: str, env: BuildEnvironment = None) -> addnodes.pending_xr
+ 
+ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Node]:
+     """Parse type annotation."""
++    def is_literal(node: ast.AST) -> bool:
++        # Check if the node is a "Literal" (or "typing.Literal") type
++        if isinstance(node, ast.Name):
++            return node.id == 'Literal'
++        elif isinstance(node, ast.Attribute):
++            return node.attr == 'Literal'
++        else:
++            return False
++
+     def unparse(node: ast.AST) -> List[Node]:
+         if isinstance(node, ast.Attribute):
+             return [nodes.Text("%s.%s" % (unparse(node.value)[0], node.attr))]
+@@ -147,7 +156,15 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         elif isinstance(node, ast.Subscript):
+             result = unparse(node.value)
+             result.append(addnodes.desc_sig_punctuation('', '['))
+-            result.extend(unparse(node.slice))
++            slice_nodes = unparse(node.slice)
++            # The arguments of ``Literal`` are literal values (e.g.
++            # ``Literal[True]``).  They should not be cross-referenced as
++            # type names, otherwise nitpicky mode reports missing targets.
++            if is_literal(node.value):
++                for child in slice_nodes:
++                    if isinstance(child, nodes.Text):
++                        literal_text.add(id(child))
++            result.extend(slice_nodes)
+             result.append(addnodes.desc_sig_punctuation('', ']'))
+             return result
+         elif isinstance(node, ast.Tuple):
+@@ -175,11 +192,12 @@ def _parse_annotation(annotation: str, env: BuildEnvironment = None) -> List[Nod
+         warnings.warn("The env parameter for _parse_annotation becomes required now.",
+                       RemovedInSphinx50Warning, stacklevel=2)
+ 
++    literal_text: Set[int] = set()
+     try:
+         tree = ast_parse(annotation)
+         result = unparse(tree)
+         for i, node in enumerate(result):
+-            if isinstance(node, nodes.Text) and node.strip():
++            if isinstance(node, nodes.Text) and node.strip() and id(node) not in literal_text:
+                 result[i] = type_to_xref(str(node), env)
+         return result
+     except SyntaxError:
